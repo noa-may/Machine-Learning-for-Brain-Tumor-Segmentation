@@ -14,7 +14,7 @@ def np2th(weights, conv = False):
     return torch.from_numpy(weights)
 
 
-def LayerScale(nn.Module):
+class LayerScale(nn.Module):
     def __init__(self, dim, init_values = 1e-5, inplace = False):
         super().__init__()
         self.inplace = inplace
@@ -24,7 +24,7 @@ def LayerScale(nn.Module):
         return x.mul_(self.gamma) if self.inplace else x * self.gamma
 
 
-def Upsample(nn.Module): # will want to modify this, likely
+class Upsample(nn.Module): # will want to modify this, likely
     def __init__(self, size = None, scale_factor = None, mode = 'trilinear', align_corners = False):
         super(Upsample, self).__init__()
 
