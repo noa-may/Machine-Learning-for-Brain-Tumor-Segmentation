@@ -33,7 +33,7 @@ def Upsample(nn.Module): # will want to modify this, likely
         self.scale_factor = scale_factor
         self.size = size
 
-    def foward(self, x):
+    def forward(self, x):
         return nn.functional.interpolate(x, size = self.size, scale_factor = self.scale_factor, mode = self.mode,
         align_corners = self.align_corners)
 
