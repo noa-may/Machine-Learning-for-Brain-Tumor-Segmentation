@@ -39,7 +39,8 @@ if run:
    
 
     # ---3. Run a forward pass -------
-    #input_channels, base_num_features, num_classes, num_pool    x = torch.randn(1, 1, 32, 224, 192)
+    #input_channels, base_num_features, num_classes, num_pool    
+    x = torch.randn(1, 1, 32, 224, 192)
     with torch.no_grad():
         output = model(x)
 

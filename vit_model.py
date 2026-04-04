@@ -1,7 +1,7 @@
 import copy
 import math
 
-from . import vit_configs as configs
+import vit_configs as configs
 
 import torch
 import torch.nn as nn
@@ -184,4 +184,4 @@ class Transformer(nn.Module):
         return encoded, attn_weights
 
 
-CONFIGS = {'ViT-B_16': configs.get_16_config()}
+CONFIGS = {'ViT-B_16': configs.get_b16_config()}
