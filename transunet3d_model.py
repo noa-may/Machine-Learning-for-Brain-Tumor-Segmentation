@@ -1,13 +1,13 @@
 import torch
 import numpy as np
 import torch.nn.functional
-improt torch.nn.functional as F
+import torch.nn.functional as F
 
 from copy import deepcopy
 from torch import nn
 
-from .vit_model import Transformer
-from .vit_modeling import CONFIGS as CONFIGS_ViT
+from vit_model import Transformer
+from vit_model import CONFIGS as CONFIGS_ViT
 from utils import Upsample
 
 softmax_helper = lambda x: F.softmax(x, 1)
@@ -137,6 +137,9 @@ class NeuralNetwork(nn.Module):
 
 
 class TransUNet(NeuralNetwork):
+    MAX_NUM_FILTERS_3D = 320
+    MAX_FILTERS_2D = 480
+
     def __init__(self, input_channels, base_num_features, num_classes, num_pool, num_conv_per_stage=2,
                  feat_map_mul_on_downscale=2, conv_op=nn.Conv3d,
                  norm_op=nn.BatchNorm3d, norm_op_kwargs=None,
@@ -152,9 +155,13 @@ class TransUNet(NeuralNetwork):
                  max_msda='', is_max_ms=True, is_max_ms_fpn=False, max_n_fpn=4, max_ms_idxs=[-4,-3,-2], max_ss_idx=0,
                  is_max_bottleneck_transformer=False, max_seg_weight=1.0, max_hidden_dim=256, max_dec_layers=10,
                  mw = 0.5,
+                 is_fam = False,
                  point_rend=False, num_point_rend=None, no_object_weight=None, is_mhsa_float32=False, no_max_hw_pe=False,
                  max_infer=None, cost_weight=[2.0, 5.0, 5.0], vit_layer_scale=False, decoder_layer_scale=False):
         super(TransUNet, self).__init__()
+        self.is_fam = is_fam
+
+
         self.convolutional_upsampling = convolutional_upsampling
         self.convolutional_pooling = convolutional_pooling
         self.upscale_logits = upscale_logits
@@ -179,6 +186,7 @@ class TransUNet(NeuralNetwork):
         self.final_nonlin = final_nonlin
         self._deep_supervision = deep_supervision
         self.do_ds = deep_supervision
+        self.is_max_bottleneck_transformer = is_max_bottleneck_transformer
 
         if conv_op == nn.Conv3d:
             upsample_mode = 'trilinear'
@@ -213,6 +221,8 @@ class TransUNet(NeuralNetwork):
         self.conv_blocks_localization = []
         self.td = []
         self.tu = []
+
+        self.fam = [] #not sure what this list is for but they have it in becks code
 
 
         output_features = base_num_features
@@ -303,6 +313,9 @@ class TransUNet(NeuralNetwork):
                                   self.nonlin, self.nonlin_kwargs, basic_block=basic_block)
             ))
 
+        if self.is_fam:
+            self.fams = nn.ModuleList(self.fams)
+
         if self.do_ds:
             self.seg_outputs = []
             for ds in range(len(self.conv_blocks_localization)):
@@ -334,8 +347,8 @@ class TransUNet(NeuralNetwork):
             num_pool_per_axis = np.log2(num_pool_per_axis).astype(np.uint8)
             feat_size = [int(self.patch_size[0]/2**num_pool_per_axis[0]), int(self.patch_size[1]/2**num_pool_per_axis[1]), int(self.patch_size[2]/2**num_pool_per_axis[2])]
             self.transformer = Transformer(config_vit, feat_size=feat_size, vis=False, feat_channels=output_features, use_layer_scale=vit_layer_scale)
-            #if is_vit_pretrain:
-                #self.transformer.load_from(weights=np.load(config_vit.pretrained_path))
+        #     #if is_vit_pretrain:
+        #         #self.transformer.load_from(weights=np.load(config_vit.pretrained_path))
 
         input_proj_list = [] # from low to high resolution
         decoder_channels = [320, 320, 256, 128, 64, 32]
@@ -345,14 +358,42 @@ class TransUNet(NeuralNetwork):
     def forward(self, x):
         skips = []
         seg_outputs = []
+
+        # --- Encoder ---
         for d in range(len(self.conv_blocks_context) - 1):
-            x = self.conv_blocks_context[d](x)
-            skips.append(x)
+            x = self.conv_blocks_context[d](x) #conv block
+            skips.append(x)                    #save for skip connection 
             if not self.convolutional_pooling:
-                x = self.td[d](x)
+                x = self.td[d](x)              #pool (downsample) 
         
-        x = self.conv_blocks_context[-1](x)
-        ######### TransUNet #########
+        x = self.conv_blocks_context[-1](x)    # bottleneck conv
+
+        ######### TransUNet (Transformer Encoder) #########
         if self.is_max_bottleneck_transformer:
-            x, attn = self.transformer(x) # [b, hidden, d/8, h/16, w/16]
-            x = self.conv_more(x)
+            x, attn = self.transformer(x) # [b, hidden, d/8, h/16, w/16] #global self-attention
+            x = self.conv_more(x)         #projects back to right channels
+
+        ds_feats = [] # obtain multi-scale feature
+        ds_feats.append(x)
+
+
+        for u in range(len(self.tu)):
+            #This bottom block is only used with the feature alignemnet module is active...
+            if  u<len(self.tu)-1 and isinstance(self.is_fam, str) and self.is_fam.startswith('fam_down'):
+                skip_down = Upsample(size=x.shape[2:])(skips[-(u + 1)]) if x.shape[2:]!=skips[-(u + 1)].shape[2:] else skips[-(u + 1)]
+                x_align = self.fams[u](x, x_l=skip_down)
+                print("ENTERED FIRST IF STATEMENT")
+                x = x + x_align
+
+            x = self.tu[u](x) # merely an upsampling or transposeconv operation
+
+            if isinstance(self.is_fam, bool) and self.is_fam:
+                x_align = self.fams[u](x, x_l=skips[-(u + 1)])
+                print("ENTERED SECOND IF STATEMENT")
+                x = x + x_align
+
+            x = torch.cat((x, skips[-(u + 1)]), dim=1)
+            x = self.conv_blocks_localization[u](x)
+            if self.do_ds:
+                seg_outputs.append(self.final_nonlin(self.seg_outputs[u](x)))
+            ds_feats.append(x)
