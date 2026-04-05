@@ -112,6 +112,7 @@ class Embeddings(nn.Module):
 
     def forward(self, x):
         features = None # not a hybrid model
+        print(f"this is forward x {x.shape}")
         x = self.patch_embeddings(x) # (B, hidden.n_patches^(1/2), n_patches(1/2))
         x = x.flatten(2)
         x = x.transpose(-1, -2) # (B, n_patches, hidden)
@@ -147,13 +148,13 @@ class VITBlock(nn.Module):
     
 
 class Encoder(nn.Module):
-    def __init__(self, config, vis):
+    def __init__(self, config, vis, use_layer_scale):
         super(Encoder, self).__init__()
         self.vis = vis
         self.layer = nn.ModuleList()
         self.encoder_norm = LayerNorm(config.hidden_size, eps=1e-6)
         for _ in range(config.transformer["num_layers"]):
-            layer = VITBlock(config, vis)
+            layer = VITBlock(config, vis,use_layer_scale)
             self.layer.append(copy.deepcopy(layer))
 
     def forward(self, hidden_states):
@@ -173,6 +174,8 @@ class Transformer(nn.Module):
         self.encoder = Encoder(config, vis, use_layer_scale)
 
     def forward(self, input_ids):
+        print(f"this is forward input_ids {input_ids.shape}")
+
         embedding_output, features = self.embeddings(input_ids)
         encoded, attn_weights = self.encoder(embedding_output)  # (B, n_patch, hidden)
 

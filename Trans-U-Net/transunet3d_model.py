@@ -335,8 +335,9 @@ class TransUNet(NeuralNetwork):
         if self.weightInitializer is not None:
             self.apply(self.weightInitializer)
 
+        #Transformer configuration
         if self.is_max_bottleneck_transformer:
-            self.patch_size = patch_size
+            self.patch_size = patch_size #e.g [48,192,192]
             config_vit = CONFIGS_ViT['ViT-B_16']
             config_vit.transformer.num_layers = vit_depth
             config_vit.hidden_size = vit_hidden_size # 768
@@ -354,6 +355,22 @@ class TransUNet(NeuralNetwork):
         decoder_channels = [320, 320, 256, 128, 64, 32]
         # use multi-scale feature as Transformer decoder input in the future?
 
+        # Max PPB+ configuration (i.e MultisScaleStandardTransformationDecoder)
+        # if self.is_max:
+        #     cfg = {
+        #             "num_classes": num_classes,
+        #             "hidden_dim": max_hidden_dim,
+        #             "num_queries": num_classes if num_queries is None else num_queries, # N=K if 'fixed matching', else default=100,
+        #             "nheads": 8,
+        #             "dim_feedforward": max_hidden_dim * 8, # 2048,
+        #             "dec_layers": max_dec_layers, # 9 decoder layers, add one for the loss on learnable query?
+        #             "pre_norm": False,
+        #             "enforce_input_project": False,
+        #             "mask_dim": max_hidden_dim, # input feat of segm head?
+        #             "non_object": False,
+        #             "use_layer_scale": decoder_layer_scale,
+        #     }
+
 
     def forward(self, x):
         skips = []
@@ -362,7 +379,7 @@ class TransUNet(NeuralNetwork):
         # --- Encoder ---
         for d in range(len(self.conv_blocks_context) - 1):
             x = self.conv_blocks_context[d](x) #conv block
-            skips.append(x)                    #save for skip connection 
+            skips.append(x)                   #save for skip connection 
             if not self.convolutional_pooling:
                 x = self.td[d](x)              #pool (downsample) 
         
