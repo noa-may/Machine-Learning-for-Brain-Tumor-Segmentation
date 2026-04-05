@@ -48,7 +48,7 @@ class ImageDownsample():
         else:
             w, h, d = img_data.size()
         assert (d, h, w) > max_dhw, "Are you sure you want to downsample? Check the dimensions again!"
-        self.scale_factors = (max_dhw[0]/d, max_dhw[1]/h, max_dhw[2]/w)
+        self.scale_factors = (max_dhw[2]/w, max_dhw[1]/h, max_dhw[0]/d) 
     
     def __call__(self, x: torch.Tensor):
         new_x = resize(x, scale_factors=self.scale_factors, out_shape=None,
