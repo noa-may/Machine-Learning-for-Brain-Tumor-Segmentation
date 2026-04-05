@@ -152,15 +152,20 @@ class TransUNet(NeuralNetwork):
                  seg_output_use_bias=False,
                  patch_size=None, is_vit_pretrain=False, 
                  vit_depth=12, vit_hidden_size=768, vit_mlp_dim=3072, vit_num_heads=12,
-                 max_msda='', is_max_ms=True, is_max_ms_fpn=False, max_n_fpn=4, max_ms_idxs=[-4,-3,-2], max_ss_idx=0,
-                 is_max_bottleneck_transformer=False, max_seg_weight=1.0, max_hidden_dim=256, max_dec_layers=10,
+                 max_msda='', is_max_ms=True, is_max_ms_fpn=False,is_masking=False, is_masking_argmax=False, max_n_fpn=4, max_ms_idxs=[-4,-3,-2], max_ss_idx=0,
+                 is_max=False,is_masked_attn=False, is_max_ds=False,is_max_bottleneck_transformer=False, max_seg_weight=1.0, max_hidden_dim=256, max_dec_layers=10,
                  mw = 0.5,
-                 is_fam = False,
+                 is_fam = False,  num_queries=None, is_max_cls=False,
                  point_rend=False, num_point_rend=None, no_object_weight=None, is_mhsa_float32=False, no_max_hw_pe=False,
                  max_infer=None, cost_weight=[2.0, 5.0, 5.0], vit_layer_scale=False, decoder_layer_scale=False):
         super(TransUNet, self).__init__()
         self.is_fam = is_fam
 
+        self.is_max, self.max_msda, self.is_max_ms, self.is_max_ms_fpn, self.max_n_fpn, self.max_ss_idx, self.mw = is_max, max_msda, is_max_ms, is_max_ms_fpn, max_n_fpn, max_ss_idx, mw
+        self.is_max_cls = is_max_cls
+        self.max_ms_idxs = max_ms_idxs
+
+        self.is_masked_attn, self.is_max_ds = is_masked_attn, is_max_ds
 
         self.convolutional_upsampling = convolutional_upsampling
         self.convolutional_pooling = convolutional_pooling
@@ -323,6 +328,7 @@ class TransUNet(NeuralNetwork):
                                                 1, 1, 0, 1, 1, seg_output_use_bias))
             self.seg_outputs = nn.ModuleList(self.seg_outputs)
 
+        self.upscale_logits_ops = []
         if not dropout_in_localization:
             self.dropout_op_kwargs['p'] = old_dropout_p
 
@@ -351,25 +357,65 @@ class TransUNet(NeuralNetwork):
         #     #if is_vit_pretrain:
         #         #self.transformer.load_from(weights=np.load(config_vit.pretrained_path))
 
-        input_proj_list = [] # from low to high resolution
-        decoder_channels = [320, 320, 256, 128, 64, 32]
-        # use multi-scale feature as Transformer decoder input in the future?
-
         # Max PPB+ configuration (i.e MultisScaleStandardTransformationDecoder)
-        # if self.is_max:
-        #     cfg = {
-        #             "num_classes": num_classes,
-        #             "hidden_dim": max_hidden_dim,
-        #             "num_queries": num_classes if num_queries is None else num_queries, # N=K if 'fixed matching', else default=100,
-        #             "nheads": 8,
-        #             "dim_feedforward": max_hidden_dim * 8, # 2048,
-        #             "dec_layers": max_dec_layers, # 9 decoder layers, add one for the loss on learnable query?
-        #             "pre_norm": False,
-        #             "enforce_input_project": False,
-        #             "mask_dim": max_hidden_dim, # input feat of segm head?
-        #             "non_object": False,
-        #             "use_layer_scale": decoder_layer_scale,
-        #     }
+        if self.is_max:
+            cfg = {
+                    "num_classes": num_classes,
+                    "hidden_dim": max_hidden_dim,
+                    "num_queries": num_classes if num_queries is None else num_queries, # N=K if 'fixed matching', else default=100,
+                    "nheads": 8,
+                    "dim_feedforward": max_hidden_dim * 8, # 2048,
+                    "dec_layers": max_dec_layers, # 9 decoder layers, add one for the loss on learnable query?
+                    "pre_norm": False,
+                    "enforce_input_project": False,
+                    "mask_dim": max_hidden_dim, # input feat of segm head?
+                    "non_object": False,
+                    "use_layer_scale": decoder_layer_scale,
+            }
+            cfg['non_object'] = is_max_cls
+            print("WITHIN self.is_max")
+
+            input_proj_list = [] # from low to high resolution
+            decoder_channels = [320, 256, 128, 64, 32, 32]
+            print([decoder_channels[i] for i in self.max_ms_idxs])
+            # use multi-scale feature as Transformer decoder input in the future?
+            if self.is_max_ms: # use multi-scale feature as Transformer decoder input
+                if self.is_max_ms_fpn:
+                    for idx, in_channels in enumerate(decoder_channels[:max_n_fpn]): # max_n_fpn=4: 1/32, 1/16, 1/8, 1/4
+                        input_proj_list.append(nn.Sequential(
+                            nn.Conv3d(in_channels, max_hidden_dim, kernel_size=1),
+                            nn.GroupNorm(32, max_hidden_dim),
+                            nn.Upsample(size=(int(patch_size[0]/2), int(patch_size[1]/4), int(patch_size[2]/4)), mode='trilinear')
+                        )) # proj to scale (1, 1/2, 1/2), TODO: init
+                    self.input_proj = nn.ModuleList(input_proj_list)
+                    self.linear_encoder_feature = nn.Conv3d(max_hidden_dim * max_n_fpn, max_hidden_dim, 1, 1) # concat four-level feature
+                else:
+                    for idx, in_channels in enumerate([decoder_channels[i] for i in self.max_ms_idxs]):
+                        print("WE ARE IN BRANCH 2")
+                        input_proj_list.append(nn.Sequential(
+                            nn.Conv3d(in_channels, max_hidden_dim, kernel_size=1),
+                            nn.GroupNorm(32, max_hidden_dim),
+                        ))
+                    self.input_proj = nn.ModuleList(input_proj_list)
+
+                # self.linear_mask_features =nn.Conv3d(decoder_channels[max_n_fpn-1], cfg["mask_dim"], kernel_size=1, stride=1, padding=0,) # low-level feat, dot product Trans-feat
+                self.linear_mask_features =nn.Conv3d(decoder_channels[-1], cfg["mask_dim"], kernel_size=1, stride=1, padding=0,) # following SingleScale, high-level feat, obtain seg_map
+            else:
+                self.linear_encoder_feature = nn.Conv3d(decoder_channels[max_ss_idx], cfg["mask_dim"], kernel_size=1)
+                self.linear_mask_features = nn.Conv3d(decoder_channels[-1], cfg["mask_dim"], kernel_size=1, stride=1, padding=0,)
+            
+            if self.is_masked_attn:
+                from mask2former_transformer_decoder3d import MultiScaleMaskedTransformerDecoder3d
+                cfg['num_feature_levels'] = 1 if not self.is_max_ms or self.is_max_ms_fpn else 3
+                cfg["is_masking"] = True if is_masking else False
+                cfg["is_masking_argmax"] = True if is_masking_argmax else False
+                cfg["is_mhsa_float32"] = True if is_mhsa_float32 else False
+                cfg["no_max_hw_pe"] = True if no_max_hw_pe else False
+                self.predictor = MultiScaleMaskedTransformerDecoder3d(in_channels=max_hidden_dim, mask_classification=is_max_cls, **cfg)
+            else:
+                from mask2former_transformer_decoder3d import StandardTransformerDecoder
+                cfg["dropout"], cfg["enc_layers"], cfg["deep_supervision"] = 0.1, 0, False
+                self.predictor = StandardTransformerDecoder(in_channels=max_hidden_dim, mask_classification=is_max_cls, **cfg)
 
 
     def forward(self, x):
@@ -414,3 +460,43 @@ class TransUNet(NeuralNetwork):
             if self.do_ds:
                 seg_outputs.append(self.final_nonlin(self.seg_outputs[u](x)))
             ds_feats.append(x)
+        
+
+        #for printing ds_feats (downscale features) architecture visualization
+        # print(f"ds_feats has {len(ds_feats)} entries:")
+        # for i, f in enumerate(ds_feats):
+        #     print(f"  ds_feats[{i}] (neg idx {i-len(ds_feats)}): {f.shape}")
+
+        ######### Max PPB+ #########
+        if self.is_max:
+            if self.is_max_ms: # is_max_ms_fpn
+                multi_scale_features = []
+                ms_pixel_feats = ds_feats[:self.max_n_fpn] if self.is_max_ms_fpn else [ds_feats[i] for i in self.max_ms_idxs]
+                
+                for idx, f in enumerate(ms_pixel_feats): 
+
+                    f = self.input_proj[idx](f) # proj into same spatial/channel dim , but transformer_decoder also project to same mask_dim 
+                    multi_scale_features.append(f)
+                transformer_decoder_in_feature = self.linear_encoder_feature(torch.cat(multi_scale_features, dim=1)) if self.is_max_ms_fpn else multi_scale_features  # feature pyramid
+                mask_features = self.linear_mask_features(ds_feats[-1]) # following SingleScale
+            else:
+                transformer_decoder_in_feature = self.linear_encoder_feature(ds_feats[self.max_ss_idx])
+                mask_features = self.linear_mask_features(ds_feats[-1])
+            
+            predictions = self.predictor(transformer_decoder_in_feature, mask_features, mask=None)
+
+            if self.is_max_cls and self.is_max_ds:
+                if self._deep_supervision and self.do_ds:
+                    return [predictions] + [i(j) for i, j in zip(list(self.upscale_logits_ops)[::-1], seg_outputs[:-1][::-1])]
+                return predictions, print("PREDICTIONS MADE")
+
+            elif self.is_max_ds and not self.is_max_ms and self.mw==1.0: # aux output of max decoder
+                aux_out = [p['pred_masks'] for p in predictions['aux_outputs']] # ascending order
+                all_out =  [predictions["pred_masks"]] + aux_out[::-1] # reverse order, w/o sigmoid activation
+                return tuple(all_out)
+            elif not self.is_max_ds and self.mw==1.0:
+                print("WE FAILED")
+                raise NotImplementedError
+            else:
+                raise NotImplementedError
+        #############################

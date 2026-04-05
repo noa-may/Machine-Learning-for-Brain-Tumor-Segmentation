@@ -7,7 +7,11 @@ from transunet3d_model import TransUNet #importing the class
 model = TransUNet(1,32,10,5,
                   patch_size=[32, 64, 64],
                   is_max_bottleneck_transformer=True,
-                  vit_depth=5)
+                  vit_depth=5,
+                  mw= 1.0,
+                  is_max=True,
+                  is_max_cls=True,
+                  is_max_ds=True)
 
 #TransUnet(input_channels, base_num_features, num_classes, num_pool)
 #model = TransUNet(1,32,10,5)
@@ -30,7 +34,11 @@ if run:
 
     def make_hook(name):
         def hook(module, input, output):
-            if isinstance(output, tuple):
+            if isinstance(output, dict):
+                 captured[name+ '_masks'] = output['pred_masks'].detach()
+                 captured[name+ '_logits'] = output['pred_logits'].detach()
+                 
+            elif isinstance(output, tuple):
                  captured[name] = output[0].detach()
             else:
                  captured[name] = output.detach()
@@ -62,7 +70,7 @@ if run:
          model.transformer.encoder.layer[i].attn. softmax.register_forward_hook(make_hook(f"vit_attn_layer_{i}"))
     #3. Full encoder output
     #$model.transformer.encoder.register_forward_hook(make_hook('vit_encoder_output'))
-
+    model.predictor.register_forward_hook(make_hook('transformer_decoder_output'))
     #3. Full Transformer output
     #model.transformer.register_forward_hook(make_hook('vit_full_output'))
 
@@ -81,7 +89,7 @@ if run:
     items_per_block = 5
     i = 0
     for name, tensor in captured.items():
-            if i == items_per_block or i == items_per_block * 2:
+            if i == items_per_block or i == items_per_block * 2 or i == items_per_block * 3:
                 print("\n")
             print(f"{name}: {tensor.shape}  "
                 f"min={tensor.min():.3f}  "
