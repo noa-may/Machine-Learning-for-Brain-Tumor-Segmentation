@@ -1,9 +1,14 @@
 import torch
 from transunet3d_model import TransUNet #importing the class
+from hungarian3d import HungarianMatcher3D,compute_loss_hungarian
 
-# ------- 1. Instantiate the model ----------
+# ------- 1. Instantiate the model --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 #For Transformer make sure the patch size = the D,W,H of the dummy values in torch.randn
+
+#Using Transformer Encoder,Decoder (Max PPB+)--------
+
+#deepsupervision --- controls whether CNN decoder produces multi-scale outputs
 model = TransUNet(1,32,10,5,
                   patch_size=[32, 64, 64],
                   is_max_bottleneck_transformer=True,
@@ -11,22 +16,33 @@ model = TransUNet(1,32,10,5,
                   mw= 1.0,
                   is_max=True,
                   is_max_cls=True,
-                  is_max_ds=True)
+                  is_max_ds=True,
+                  is_max_hungarian=True,
+                  deep_supervision=False) 
 
+
+#Standard CNN
 #TransUnet(input_channels, base_num_features, num_classes, num_pool)
 #model = TransUNet(1,32,10,5)
+#---------------------------------------------------------------------------------------------------------------------------------------------------
+
 
 model.eval()
 
-#print(len(model.conv_blocks_context[0].blocks)) 2
-#print(model.conv_blocks_context[0].blocks[1].conv.weight.shape)
-# print(type(model.conv_blocks_context[0]))
-# print(type(model.conv_blocks_localization[0][0].blocks[0]))
-# print(model.conv_blocks_localization[0][0].blocks[0].conv.weight.shape)
+print(f"is_max:     {model.is_max}")
+print(f"is_max_cls: {model.is_max_cls}")
+print(f"is_max_ds:  {model.is_max_ds}")
+print(f"is_max_ms:  {model.is_max_ms}")
+print(f"mw:         {model.mw}")
 
-#print(model.transformer)
+
 print("\n")
-#----- 2. Set up hooks -------
+#print(model.predictor)
+#print(model.hungarian_matcher)
+
+
+
+#----- 2. Set up hooks --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 run = True
 if run:
@@ -44,6 +60,7 @@ if run:
                  captured[name] = output.detach()
         return hook
 
+    #------- CNN -------------------------------------------------------------------------------------------------------------
     #Encoder blocks when downscaling
     #print("Encoder portion-------------\n")
     model.conv_blocks_context[0].blocks[0].register_forward_hook(make_hook('Encoder  stage 1'))
@@ -59,9 +76,10 @@ if run:
     model.conv_blocks_localization[2][0].blocks[0].register_forward_hook(make_hook('Decoder stage 3'))
     model.conv_blocks_localization[3][0].blocks[0].register_forward_hook(make_hook('Decoder stage 4'))
     model.conv_blocks_localization[4][0].blocks[0].register_forward_hook(make_hook('Decoder stage 5'))
+    #------------------------------------------------------------------------------------------------------------------------
    
 
-    #Transformer
+    #--Transformer-----------------------------------------------------------------------------------------------------------
     #1. Patch embedding
     #model.transformer.embeddings.register_forward_hook(make_hook('vit_path_embed'))
 
@@ -70,16 +88,63 @@ if run:
          model.transformer.encoder.layer[i].attn. softmax.register_forward_hook(make_hook(f"vit_attn_layer_{i}"))
     #3. Full encoder output
     #$model.transformer.encoder.register_forward_hook(make_hook('vit_encoder_output'))
+
+    #Transoformer decoder output
     model.predictor.register_forward_hook(make_hook('transformer_decoder_output'))
+
     #3. Full Transformer output
     #model.transformer.register_forward_hook(make_hook('vit_full_output'))
 
+    #Masked decoder predictions - model doesnt support intermediate predictions will add if necessary
+    #for i in range(len(model.predictor))
 
-    # ---3. Run a forward pass -------
+
+    # ------------------------------------------------------------------------------------------------------------------------
+
+
+    # ---3. Run a forward pass ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
     #batch_size, channels, depth, height, width 
     x = torch.randn(1, 1, 32, 64, 64)
     with torch.no_grad():
         output = model(x)
+        print(f"output type: {type(output)}")
+        if isinstance(output, dict):
+            print("→ branch 1: is_max_cls=True, is_max_ds=True, deep_supervision=False")
+            print(f"  keys: {output.keys()}")
+        elif isinstance(output, list):
+            print("→ branch 1 with deep supervision ON")
+            print(f"  output[0] keys: {output[0].keys()}")
+        elif isinstance(output, tuple):
+            print("→ branch 2: masks only, no class logits")
+    
+    #Testing to make sure Hungarian works for loss functions------------------------------------------------------------------
+    #Display masks and logits for output from Transformer decoder for loss functions
+    #print(output['pred_masks'].shape)  #tells you B, N_q, D, H, W
+    #print(output['pred_logits'].shape) #tells you B, N_q, num_classes
+
+    B, N_q, D, H, W = output['pred_masks'].shape
+    num_classes = output['pred_logits'].shape[-1]
+
+    #From our scans we have to have ground truth labels, and ground truth masks
+    targets = [{
+         'labels': torch.randint(0, num_classes, (N_q,)),
+         'masks': torch.randint(0,2, (N_q, D, H, W)).float(),
+    }]
+
+    matcher = HungarianMatcher3D(cost_class=2.0, cost_mask=5.0,cost_dice=5.0)
+    matcher.eval()
+
+    with torch.no_grad():
+         indicies = matcher(output, targets)
+
+    #THIS IS DONE LATER DOWN FOR VISUAL ORDER
+    # print("\n------Hungarian Matcher output-------")
+    # row_ind, col_ind = indicies[0]
+    # print(f"\nMatched {len(row_ind)} pairs:")
+    # for q, gt in zip(row_ind.tolist(), col_ind.tolist()):
+    #     print(f"  query {q} → gt organ {gt}")
+
+    # ------------------------------------------------------------------------------------------------------------------------
 
     # -- 4. Inspect -------------
     print(f"\nWe have {len(model.conv_blocks_context)} convolutional kernels (conv_kernel_size)\n")
@@ -120,4 +185,68 @@ if run:
     # print(model.conv_blocks_localization[3][0].blocks[0].conv.weight.shape)
     # print(model.conv_blocks_localization[3][1].blocks[0].conv.weight.shape)
 
+    #printed here for visual
+    print("\n------Hungarian Matcher output-------")
+    row_ind, col_ind = indicies[0]
+    print(f"\nMatched {len(row_ind)} pairs:")
+    for q, gt in zip(row_ind.tolist(), col_ind.tolist()):
+        print(f"  query {q} → gt organ {gt}")
 
+    # basic sanity checks
+    assert len(row_ind) == N_q, "wrong number of matched pairs"
+    assert len(set(row_ind.tolist())) == N_q, "duplicate query indices"
+    assert len(set(col_ind.tolist())) == N_q, "duplicate gt indices"
+    print("\nSanity checks passed")
+
+
+    #Testing Hungarian and calling loss functions
+
+    # need B=2 for BatchNorm in train mode
+    # rebuild input and targets with batch size 2
+    x_train = torch.randn(2, 1, 32, 64, 64).float()
+
+    targets_train = [
+        {
+            'labels': torch.randint(0, num_classes, (N_q,)),
+            'masks':  torch.randint(0, 2, (N_q, D, H, W)).float(),
+        }
+        for _ in range(2)   # one dict per scan in batch
+    ]
+
+    # switch to train mode so computation graph gets built
+    model.train()
+    predictions_train = model(x_train)
+
+    # compute loss using Beckschen's function
+    loss = compute_loss_hungarian(
+        outputs=predictions_train,
+        targets=targets_train,
+        idx=0,
+        matcher=matcher,
+        num_classes=num_classes,
+        cost_weight=[2, 5, 5],
+    )
+
+    print(f"\n── Loss ────────────────────────────────")
+    print(f"total loss: {loss.item():.4f}")
+
+    # ── 9. Backward pass ────────────────────────────────────────────
+    loss.backward()
+    print("backward pass complete ✓")
+
+    # verify gradients flowed through the model
+    print("\n── Gradient check (first 3 params with grad) ──")
+    count = 0
+    for name, param in model.named_parameters():
+        if param.grad is not None and count < 3:
+            print(f"  {name}: grad norm={param.grad.norm():.4f}")
+            count += 1
+
+    print("\nFull pipeline verified:")
+    print("  ✓ CNN encoder")
+    print("  ✓ Transformer encoder")
+    print("  ✓ CNN decoder")
+    print("  ✓ Transformer decoder")
+    print("  ✓ Hungarian matcher")
+    print("  ✓ Loss computation")
+    print("  ✓ Backward pass")

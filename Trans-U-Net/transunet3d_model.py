@@ -9,6 +9,7 @@ from torch import nn
 from vit_model import Transformer
 from vit_model import CONFIGS as CONFIGS_ViT
 from utils import Upsample
+from hungarian3d import HungarianMatcher3D
 
 softmax_helper = lambda x: F.softmax(x, 1)
 
@@ -155,7 +156,7 @@ class TransUNet(NeuralNetwork):
                  max_msda='', is_max_ms=True, is_max_ms_fpn=False,is_masking=False, is_masking_argmax=False, max_n_fpn=4, max_ms_idxs=[-4,-3,-2], max_ss_idx=0,
                  is_max=False,is_masked_attn=False, is_max_ds=False,is_max_bottleneck_transformer=False, max_seg_weight=1.0, max_hidden_dim=256, max_dec_layers=10,
                  mw = 0.5,
-                 is_fam = False,  num_queries=None, is_max_cls=False,
+                 is_fam = False,is_max_hungarian=False, num_queries=None, is_max_cls=False,
                  point_rend=False, num_point_rend=None, no_object_weight=None, is_mhsa_float32=False, no_max_hw_pe=False,
                  max_infer=None, cost_weight=[2.0, 5.0, 5.0], vit_layer_scale=False, decoder_layer_scale=False):
         super(TransUNet, self).__init__()
@@ -488,7 +489,7 @@ class TransUNet(NeuralNetwork):
             if self.is_max_cls and self.is_max_ds:
                 if self._deep_supervision and self.do_ds:
                     return [predictions] + [i(j) for i, j in zip(list(self.upscale_logits_ops)[::-1], seg_outputs[:-1][::-1])]
-                return predictions, print("PREDICTIONS MADE")
+                return predictions
 
             elif self.is_max_ds and not self.is_max_ms and self.mw==1.0: # aux output of max decoder
                 aux_out = [p['pred_masks'] for p in predictions['aux_outputs']] # ascending order

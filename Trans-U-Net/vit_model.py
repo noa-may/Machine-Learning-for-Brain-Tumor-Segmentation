@@ -112,7 +112,6 @@ class Embeddings(nn.Module):
 
     def forward(self, x):
         features = None # not a hybrid model
-        print(f"this is forward x {x.shape}")
         x = self.patch_embeddings(x) # (B, hidden.n_patches^(1/2), n_patches(1/2))
         x = x.flatten(2)
         x = x.transpose(-1, -2) # (B, n_patches, hidden)
@@ -174,7 +173,6 @@ class Transformer(nn.Module):
         self.encoder = Encoder(config, vis, use_layer_scale)
 
     def forward(self, input_ids):
-        print(f"this is forward input_ids {input_ids.shape}")
 
         embedding_output, features = self.embeddings(input_ids)
         encoded, attn_weights = self.encoder(embedding_output)  # (B, n_patch, hidden)
