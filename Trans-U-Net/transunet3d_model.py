@@ -200,9 +200,9 @@ class TransUNet(NeuralNetwork):
             transpconv = nn.ConvTranspose3d
 
             if pool_op_kernel_sizes is None:
-                pool_op_kernel_sizes = [(2, 2, 2)] * num_pool
+                pool_op_kernel_sizes = [[1,2,2]] + [[2, 2, 2]] * (num_pool - 1)
             if conv_kernel_sizes is None:
-                conv_kernel_sizes = [(3, 3, 3)] * (num_pool + 1)
+                conv_kernel_sizes = [[1,3,3]] +[[3, 3, 3]] * (num_pool)
         else:
             raise ValueError("Unsupported convolution dimensionality")
         

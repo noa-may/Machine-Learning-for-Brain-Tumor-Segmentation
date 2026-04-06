@@ -9,8 +9,12 @@ from hungarian3d import HungarianMatcher3D,compute_loss_hungarian
 #Using Transformer Encoder,Decoder (Max PPB+)--------
 
 #deepsupervision --- controls whether CNN decoder produces multi-scale outputs
-model = TransUNet(1,32,10,5,
-                  patch_size=[32, 64, 64],
+
+input_channels,base_num_features, num_classes, num_pool = 1, 32, 10, 5
+d,h,w = 224,224,192
+
+model = TransUNet(input_channels,base_num_features, num_classes, num_pool,
+                  patch_size=[d, h, w],
                   is_max_bottleneck_transformer=True,
                   vit_depth=5,
                   mw= 1.0,
@@ -18,7 +22,7 @@ model = TransUNet(1,32,10,5,
                   is_max_cls=True,
                   is_max_ds=True,
                   is_max_hungarian=True,
-                  deep_supervision=False) 
+                  deep_supervision=False)
 
 
 #Standard CNN
@@ -53,7 +57,7 @@ if run:
             if isinstance(output, dict):
                  captured[name+ '_masks'] = output['pred_masks'].detach()
                  captured[name+ '_logits'] = output['pred_logits'].detach()
-                 
+
             elif isinstance(output, tuple):
                  captured[name] = output[0].detach()
             else:
@@ -77,7 +81,7 @@ if run:
     model.conv_blocks_localization[3][0].blocks[0].register_forward_hook(make_hook('Decoder stage 4'))
     model.conv_blocks_localization[4][0].blocks[0].register_forward_hook(make_hook('Decoder stage 5'))
     #------------------------------------------------------------------------------------------------------------------------
-   
+
 
     #--Transformer-----------------------------------------------------------------------------------------------------------
     #1. Patch embedding
@@ -103,8 +107,8 @@ if run:
 
 
     # ---3. Run a forward pass ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-    #batch_size, channels, depth, height, width 
-    x = torch.randn(1, 1, 32, 64, 64)
+    #batch_size, channels, depth, height, width
+    x = torch.randn(1, 1, d, h, w)
     with torch.no_grad():
         output = model(x)
         print(f"output type: {type(output)}")
@@ -116,7 +120,7 @@ if run:
             print(f"  output[0] keys: {output[0].keys()}")
         elif isinstance(output, tuple):
             print("→ branch 2: masks only, no class logits")
-    
+
     #Testing to make sure Hungarian works for loss functions------------------------------------------------------------------
     #Display masks and logits for output from Transformer decoder for loss functions
     #print(output['pred_masks'].shape)  #tells you B, N_q, D, H, W
@@ -162,7 +166,7 @@ if run:
                 f"nan={tensor.isnan().any()}")
             i += 1
 
-    
+
     print("\n")
     print("----------Checking weights being refined within each block----------------------------------------------------")
     print("        Output,input,[FILTER SIZE]")
@@ -203,7 +207,7 @@ if run:
 
     # need B=2 for BatchNorm in train mode
     # rebuild input and targets with batch size 2
-    x_train = torch.randn(2, 1, 32, 64, 64).float()
+    x_train = torch.randn(2, 1, d, h, w).float()
 
     targets_train = [
         {
@@ -277,7 +281,7 @@ if run:
     for c in final_seg.unique().tolist():
         count = (final_seg == c).sum().item()
         pct   = count / final_seg.numel() * 100
-        print(f"  class {c}: {count:6d} voxels ({pct:.1f}%)")        
+        print(f"  class {c}: {count:6d} voxels ({pct:.1f}%)")
 
     print("\nFull pipeline verified:")
     print("  ✓ CNN encoder")
