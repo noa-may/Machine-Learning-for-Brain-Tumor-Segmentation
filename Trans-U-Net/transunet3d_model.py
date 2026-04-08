@@ -228,7 +228,7 @@ class TransUNet(NeuralNetwork):
         self.td = []
         self.tu = []
 
-        self.fam = [] #not sure what this list is for but they have it in becks code
+        self.fams = [] #not sure what this list is for but they have it in becks code
 
 
         output_features = base_num_features
@@ -244,6 +244,7 @@ class TransUNet(NeuralNetwork):
             self.conv_kwargs['kernel_size'] = self.conv_kernel_sizes[d]
             self.conv_kwargs['padding'] = self.conv_pad_sizes[d]
             # add convolutions
+            #print("Using Convolutional Encoder....")
             self.conv_blocks_context.append(Conv3dLayers(input_features, output_features, num_conv_per_stage,
                                                               self.conv_op, self.conv_kwargs, self.norm_op,
                                                               self.norm_op_kwargs, self.dropout_op,
@@ -344,6 +345,7 @@ class TransUNet(NeuralNetwork):
 
         #Transformer configuration
         if self.is_max_bottleneck_transformer:
+            #print("Using Transformer Encoder..")
             self.patch_size = patch_size #e.g [48,192,192]
             config_vit = CONFIGS_ViT['ViT-B_16']
             config_vit.transformer.num_layers = vit_depth
@@ -374,14 +376,14 @@ class TransUNet(NeuralNetwork):
                     "use_layer_scale": decoder_layer_scale,
             }
             cfg['non_object'] = is_max_cls
-            print("WITHIN self.is_max")
+            print("Using TransformerDecoder..")
 
             input_proj_list = [] # from low to high resolution
             decoder_channels = [320, 256, 128, 64, 32, 32]
-            print([decoder_channels[i] for i in self.max_ms_idxs])
             # use multi-scale feature as Transformer decoder input in the future?
             if self.is_max_ms: # use multi-scale feature as Transformer decoder input
                 if self.is_max_ms_fpn:
+                    #print("...We are in Branch 1")
                     for idx, in_channels in enumerate(decoder_channels[:max_n_fpn]): # max_n_fpn=4: 1/32, 1/16, 1/8, 1/4
                         input_proj_list.append(nn.Sequential(
                             nn.Conv3d(in_channels, max_hidden_dim, kernel_size=1),
@@ -392,7 +394,7 @@ class TransUNet(NeuralNetwork):
                     self.linear_encoder_feature = nn.Conv3d(max_hidden_dim * max_n_fpn, max_hidden_dim, 1, 1) # concat four-level feature
                 else:
                     for idx, in_channels in enumerate([decoder_channels[i] for i in self.max_ms_idxs]):
-                        print("WE ARE IN BRANCH 2")
+                        #print("...WE ARE IN BRANCH 2\n")
                         input_proj_list.append(nn.Sequential(
                             nn.Conv3d(in_channels, max_hidden_dim, kernel_size=1),
                             nn.GroupNorm(32, max_hidden_dim),

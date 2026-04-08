@@ -1,7 +1,7 @@
 import torch
 from torch import nn
 import torch.nn.functional as F
-from torch.cuda.amp import autocast
+from torch.amp import autocast
 from scipy.optimize import linear_sum_assignment
 
 class HungarianMatcher3D(nn.Module):
@@ -42,8 +42,8 @@ class HungarianMatcher3D(nn.Module):
         targets = targets.flatten(1)
         num_masks = len(inputs)
 
-        numerator = 2 * (inputs * targets).sum(-1)
-        denominator = inputs.sum(-1) + targets.sum(-1)
+        numerator = 2 * (inputs * targets).sum()
+        denominator = inputs.sum() + targets.sum()
         loss = 1 - (numerator + 1) / (denominator + 1)
         return loss.sum() / num_masks
 
@@ -118,7 +118,7 @@ class HungarianMatcher3D(nn.Module):
 
             cost_class = -out_prob[:, tgt_ids] # [num_queries, K]
 
-            with autocast(enabled=False):
+            with autocast(device_type='cuda'):
                 out_mask = out_mask.float()
                 tgt_mask = tgt_mask.float()
                 cost_dice = self.compute_dice(out_mask, tgt_mask)
@@ -254,8 +254,9 @@ def compute_loss_hungarian(outputs, targets, idx, matcher, num_classes, point_re
     else:
         loss_cls = F.cross_entropy(src_logits.transpose(1, 2), target_classes)
 
-    loss = (cost_weight[0]/10)*loss_cls + (cost_weight[1]/10)*loss_mask_ce + (cost_weight[2]/10)*loss_mask_dice # 2:5:5, like hungarian matching
+    #loss = (cost_weight[0]/10)*loss_cls + (cost_weight[1]/10)*loss_mask_ce + (cost_weight[2]/10)*loss_mask_dice # 2:5:5, like hungarian matching
     # print("idx {}, loss {}, loss_cls {}, loss_mask_ce {}, loss_mask_dice {}".format(idx, loss, loss_cls, loss_mask_ce, loss_mask_dice))
+    loss = loss_mask_dice
     return loss
 
 

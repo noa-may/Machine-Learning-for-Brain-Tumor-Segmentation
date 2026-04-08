@@ -11,7 +11,7 @@ from torch.nn import functional as F
 from fvcore.common.registry import Registry
 
 from position_encoding import PositionEmbeddingSine
-from torch.cuda.amp import autocast
+from torch.amp import autocast
 
 from d2util import configurable, Conv2d
 from utils import LayerScale
@@ -35,7 +35,7 @@ class SelfAttentionLayer(nn.Module):
         self.ls1 = LayerScale(d_model, init_values=1e-5) if use_layer_scale else nn.Identity()
 
         self._reset_parameters()
-    
+
     def _reset_parameters(self):
         for p in self.parameters():
             if p.dim() > 1:
@@ -50,12 +50,12 @@ class SelfAttentionLayer(nn.Module):
                      query_pos: Optional[Tensor] = None):
         q = k = self.with_pos_embed(tgt, query_pos)
         if self.is_mhsa_float32:
-            with autocast(enabled=False):
+            with autocast(device_type='cuda'):
                 tgt2 = self.self_attn(q, k, value=tgt, attn_mask=tgt_mask,
                               key_padding_mask=tgt_key_padding_mask)[0]
         else:
             tgt2 = self.self_attn(q, k, value=tgt, attn_mask=tgt_mask,
-                              key_padding_mask=tgt_key_padding_mask)[0] 
+                              key_padding_mask=tgt_key_padding_mask)[0]
         tgt = tgt + self.dropout(self.ls1(tgt2))
         tgt = self.norm(tgt)
 
@@ -68,14 +68,14 @@ class SelfAttentionLayer(nn.Module):
         tgt2 = self.norm(tgt)
         q = k = self.with_pos_embed(tgt2, query_pos)
         if self.is_mhsa_float32:
-            with autocast(enabled=False):
+            with autocast(device_type='cuda'):
                 tgt2 = self.self_attn(q, k, value=tgt2, attn_mask=tgt_mask,
                               key_padding_mask=tgt_key_padding_mask)[0]
         else:
             tgt2 = self.self_attn(q, k, value=tgt2, attn_mask=tgt_mask,
                 key_padding_mask=tgt_key_padding_mask)[0]
         tgt = tgt + self.dropout(self.ls1(tgt2))
-        
+
         return tgt
 
     def forward(self, tgt,
@@ -105,7 +105,7 @@ class CrossAttentionLayer(nn.Module):
         self.ls1 = nn.Identity()
 
         self._reset_parameters()
-    
+
     def _reset_parameters(self):
         for p in self.parameters():
             if p.dim() > 1:
@@ -120,7 +120,7 @@ class CrossAttentionLayer(nn.Module):
                      pos: Optional[Tensor] = None,
                      query_pos: Optional[Tensor] = None):
         if self.is_mhsa_float32:
-            with autocast(enabled=False):
+            with autocast(device_type='cuda'):
                 tgt2 = self.multihead_attn(query=self.with_pos_embed(tgt, query_pos),
                                         key=self.with_pos_embed(memory, pos),
                                         value=memory, attn_mask=memory_mask,
@@ -129,7 +129,7 @@ class CrossAttentionLayer(nn.Module):
             tgt2 = self.multihead_attn(query=self.with_pos_embed(tgt, query_pos),
                                     key=self.with_pos_embed(memory, pos),
                                     value=memory, attn_mask=memory_mask,
-                                    key_padding_mask=memory_key_padding_mask)[0]  
+                                    key_padding_mask=memory_key_padding_mask)[0]
         tgt = tgt + self.dropout(self.ls1(tgt2))
         tgt = self.norm(tgt)
         return tgt
@@ -141,7 +141,7 @@ class CrossAttentionLayer(nn.Module):
                     query_pos: Optional[Tensor] = None):
         tgt2 = self.norm(tgt)
         if self.is_mhsa_float32:
-            with autocast(enabled=False):
+            with autocast(device_type='cuda'):
                 tgt2 = self.multihead_attn(query=self.with_pos_embed(tgt2, query_pos),
                                         key=self.with_pos_embed(memory, pos),
                                         value=memory, attn_mask=memory_mask,
@@ -152,7 +152,7 @@ class CrossAttentionLayer(nn.Module):
                                     key=self.with_pos_embed(memory, pos),
                                     value=memory, attn_mask=memory_mask,
                                     key_padding_mask=memory_key_padding_mask)[0]
-        
+
         tgt = tgt + self.dropout(self.ls1(tgt2))
 
         return tgt
@@ -187,7 +187,7 @@ class FFNLayer(nn.Module):
         self.ls1 = LayerScale(d_model, init_values=1e-5) if use_layer_scale else nn.Identity()
 
         self._reset_parameters()
-    
+
     def _reset_parameters(self):
         for p in self.parameters():
             if p.dim() > 1:
@@ -292,7 +292,7 @@ class MultiScaleMaskedTransformerDecoder3d(nn.Module):
         use_layer_scale: bool, # new
     ):
         super().__init__()
-        
+
         self.no_max_hw_pe = no_max_hw_pe
         self.is_masking = is_masking
         self.is_masking_argmax = is_masking_argmax
@@ -302,7 +302,7 @@ class MultiScaleMaskedTransformerDecoder3d(nn.Module):
         # positional encoding
         N_steps = hidden_dim // 3
         self.pe_layer = PositionEmbeddingSine(N_steps, normalize=True)
-        
+
         # define Transformer decoder here
         self.num_heads = nheads
         self.num_layers = dec_layers
@@ -351,7 +351,7 @@ class MultiScaleMaskedTransformerDecoder3d(nn.Module):
         # learnable query p.e.
         self.query_embed = nn.Embedding(num_queries, hidden_dim)
 
-        self.num_feature_levels = num_feature_levels 
+        self.num_feature_levels = num_feature_levels
         self.level_embed = nn.Embedding(self.num_feature_levels, hidden_dim)
         self.input_proj = nn.ModuleList()
         for _ in range(self.num_feature_levels):
@@ -371,7 +371,7 @@ class MultiScaleMaskedTransformerDecoder3d(nn.Module):
             ret = {}
             ret["in_channels"] = in_channels
             ret["mask_classification"] = mask_classification
-            ret["num_classes"] = cfg["num_classes"] 
+            ret["num_classes"] = cfg["num_classes"]
             ret["hidden_dim"] = cfg["hidden_dim"]
             ret["num_queries"] = cfg["num_queries"]
             ret["nheads"] = cfg["nheads"]
@@ -413,7 +413,7 @@ class MultiScaleMaskedTransformerDecoder3d(nn.Module):
         for i in range(self.num_feature_levels):
             size_list.append(x[i].shape[-3:])
             pos.append(self.pe_layer(x[i], None).flatten(2))
-            src.append(self.input_proj[i](x[i]).flatten(2) + self.level_embed.weight[i][None, :, None]) 
+            src.append(self.input_proj[i](x[i]).flatten(2) + self.level_embed.weight[i][None, :, None])
             # flatten NxCxHxW to HWxNxC
             pos[-1] = pos[-1].permute(2, 0, 1)
             src[-1] = src[-1].permute(2, 0, 1)
@@ -437,7 +437,7 @@ class MultiScaleMaskedTransformerDecoder3d(nn.Module):
             level_index = i % self.num_feature_levels
             attn_mask[torch.where(attn_mask.sum(-1) == attn_mask.shape[-1])] = False
             if not self.is_masking:
-                attn_mask = None 
+                attn_mask = None
 
             output = self.transformer_cross_attention_layers[i](
                 output, src[level_index],
@@ -451,7 +451,7 @@ class MultiScaleMaskedTransformerDecoder3d(nn.Module):
                 tgt_key_padding_mask=None,
                 query_pos=query_embed
             )
-            
+
             # FFN
             output = self.transformer_ffn_layers[i](
                 output
@@ -479,14 +479,14 @@ class MultiScaleMaskedTransformerDecoder3d(nn.Module):
     def forward_prediction_heads(self, output, mask_features, attn_mask_target_size, mask_classification=True):
         decoder_output = self.decoder_norm(output)
         decoder_output = decoder_output.transpose(0, 1)
-        
+
 
         outputs_class = self.class_embed(decoder_output) if mask_classification else None  # (b, num_query, n_class+1)
 
         mask_embed = self.mask_embed(decoder_output)
         outputs_mask = torch.einsum("bqc,bcdhw->bqdhw", mask_embed, mask_features)
 
-        attn_mask = F.interpolate(outputs_mask, size=attn_mask_target_size, mode="trilinear", align_corners=False) 
+        attn_mask = F.interpolate(outputs_mask, size=attn_mask_target_size, mode="trilinear", align_corners=False)
         if self.is_masking_argmax:
             attn_mask = torch.argmax(attn_mask.flatten(2), dim=1)
             attn_mask = nn.functional.one_hot(attn_mask, num_classes=self.num_classes)
@@ -507,11 +507,11 @@ class MultiScaleMaskedTransformerDecoder3d(nn.Module):
             ]
         else:
             return [{"pred_masks": b} for b in outputs_seg_masks[:-1]]
-        
+
 class StandardTransformerDecoder(nn.Module):
     def __init__(self, in_channels, mask_classification, num_classes, hidden_dim, num_queries, nheads, dim_feedforward,
                  dec_layers, pre_norm, mask_dim, enforce_input_project, non_object =False, dropout=0.1, **kwargs):
-        
+
         super().__init__()
 
         #Two query embeddings
@@ -551,7 +551,7 @@ class StandardTransformerDecoder(nn.Module):
 
         if self.mask_classification:
             self.class_embed = nn.Linear(hidden_dim, num_classes + int(non_object))
-    
+
     def forward(self, x, mask_features, mask=None):
         if isinstance(x, list):
             src = []
@@ -561,7 +561,7 @@ class StandardTransformerDecoder(nn.Module):
             src = torch.cat(src, dim=0)
         else:
             src = self.input_proj(x).flatten(2).permute(2, 0, 1)  # (DHW, B, C)
-    
+
         bs = src.shape[1]
 
         query_embed = self.query_embed.weight.unsqueeze(1).repeat(1, bs, 1)
@@ -571,7 +571,7 @@ class StandardTransformerDecoder(nn.Module):
             output = self.cross_attn_layers[i](output, src, query_pos=query_embed)
             output = self.self_attn_layers[i](output, query_pos=query_embed)
             output = self.ffn_layers[i](output)
-        
+
         # final norm + batch-first
         output = self.decoder_norm(output)
         output = output.transpose(0, 1)                # (B, N_q, C)
