@@ -21,11 +21,13 @@ class BraTSDataset(Dataset):
     NUM_CLASSES = 4   # background + 3 tumor regions
 
     def __init__(self,
+                 mode,
                  data_dir,
                  patch_size,
                  modalities=('t1', 't1ce', 't2', 'flair'),
                  augment=False):
 
+        self.mode = mode
         self.data_dir   = data_dir
         self.patch_size = patch_size
         self.modalities = modalities
@@ -100,10 +102,12 @@ class BraTSDataset(Dataset):
         if self.augment:
             image_resized, seg_resized = self._augment(image_resized, seg_resized)
 
-        # ── build targets dict ─────────────────────────────────
-        # one binary mask per tumor class present in this crop
+        
         masks  = []
         labels = []
+        # ── build targets dict ─────────────────────────────────
+        # one binary mask per tumor class present in this crop
+        #Encoder Decoder Full TransUnet setup
         for class_idx in range(1, self.NUM_CLASSES):   # skip background
             binary_mask = (seg_resized == class_idx).float()
             if binary_mask.sum() > 0:                  # only include if present
@@ -118,21 +122,26 @@ class BraTSDataset(Dataset):
         masks  = torch.stack(masks)                    # (N_organs, D, H, W)
         labels = torch.tensor(labels, dtype=torch.long)
 
-        return {
-            'data':   image_resized,                   # (C, D, H, W)
-            'target': [{'labels': labels, 'masks': masks}],
-            'case':   case_name,
-        }
+        if self.mode == "CNN": #FOCUS HERE
+            return [case_name, image_resized,labels, masks]
+        
+        else: #when parameter is set to "ED"
+            return {
+                'data':   image_resized,                   # (C, D, H, W)
+                'target': [{'labels': labels, 'masks': masks}],
+                'case':   case_name,
+            }
 
     def _normalize(self, vol):
         """z-score normalization per volume — standard for MRI"""
-        mask = vol > 0         # brain region only (ignore background zeros)
+        mask = vol > 0 # brain region only (ignore background zeros)
         if mask.sum() == 0:
             return vol
         mean = vol[mask].mean()
         std  = vol[mask].std() + 1e-8
         vol  = (vol - mean) / std
         return vol
+
 
     def _augment(self, image, seg):
         """random flips, allows us to get more out of our data"""
@@ -153,14 +162,28 @@ def brats_collate(batch):
     custom collate — one scan might have one class, another might
     have 3. Cant stack tensors of different sizes,keeps as python list
     """
-    images  = torch.stack([item['data'] for item in batch])   # (B, C, D, H, W)
-    targets = [item['target'][0] for item in batch]           # list of dicts
-    cases   = [item['case'] for item in batch]
-    return {
-        'data':   images,
-        'target': targets,
-        'cases':  cases,
-    }
+    #Might have to change depending on expected input
+    if isinstance(batch[0], dict):
+        images  = torch.stack([item['data'] for item in batch])   # (B, C, D, H, W)
+        targets = [item['target'][0] for item in batch]           # list of dicts
+        cases   = [item['case'] for item in batch]
+        return {
+            'data':   images,
+            'target': targets,
+            'cases':  cases,
+        }
+    if isinstance(batch[0], list):
+        cases   = [item[0] for item in batch]
+        images  = torch.stack([item[1] for item in batch])  
+        labels = [item[2] for item in batch]           
+        masks   = [item[3] for item in batch]
+        return {
+            'data':   images,
+            'cases':  cases,
+            'labels': labels,
+            'masks' : masks,
+        }
+
 
 
 # ── Step 3: Generator wrapper ──────────────────────────────────
@@ -185,7 +208,8 @@ class InfiniteDataLoader:
 
 
 # ── Step 4: Put it all together ────────────────────────────────
-def create_brats_dataloaders(data_dir,
+def create_brats_dataloaders(mode,
+                              data_dir,
                               patch_size=(40, 224, 224),
                               batch_size=2,
                               train_ratio=0.8,
@@ -193,6 +217,7 @@ def create_brats_dataloaders(data_dir,
     """split dataset into train/val and create infinite generators"""
 
     dataset = BraTSDataset(
+        mode = mode,
         data_dir=data_dir,
         patch_size=patch_size,
         modalities=('t1', 't1ce', 't2', 'flair'),
@@ -217,6 +242,8 @@ def create_brats_dataloaders(data_dir,
         collate_fn=brats_collate,
         pin_memory=True,
     )
+
+
     val_loader = DataLoader(
         val_set,
         batch_size=batch_size,
@@ -225,5 +252,6 @@ def create_brats_dataloaders(data_dir,
         collate_fn=brats_collate,
         pin_memory=True,
     )
+   
 
     return InfiniteDataLoader(train_loader), InfiniteDataLoader(val_loader)

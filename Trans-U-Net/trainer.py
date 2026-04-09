@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import torch.nn.functional as F
 from torch.amp import GradScaler, autocast
 from transunet3d_model import TransUNet
-from hungarian3d import HungarianMatcher3D, compute_loss_hungarian
+from hungarian3d import HungarianMatcher3D, compute_loss_hungarian, cnn_compute_ce_loss, cnn_compute_dice_loss
 
 # ── from network_trainer.py ─────────────
 #taken from becks code
@@ -116,10 +116,20 @@ class TransUNetTrainer:
         # get batch from generator
         data_dict = next(data_generator)
         data   = maybe_to_torch(data_dict['data']).to(self.device)
-        target = data_dict['target']    # list of dicts with 'labels' and 'masks'
+        
+        if 'target' in data_dict:
+            #Transformer decoder mode
+            target = [{k: v.to(self.device) for k, v in t.items()} for t in data_dict['target']]
+        
+        else:
+            #CNN mode
+            target = [{
+                'labels': l.to(self.device),
+                'masks' : m.to(self.device),
+            } for l, m in zip(data_dict['labels'], data_dict['masks'])]
 
         # move targets to device
-        target = [{k: v.to(self.device) for k, v in t.items()} for t in target]
+        
 
         self.optimizer.zero_grad()
 
@@ -129,6 +139,49 @@ class TransUNetTrainer:
             with autocast(device_type='cuda'):
                 output = self.network(data)
                 del data
+                #CNN-Only mode
+                if not self.network.is_max:
+                    seg = output[0] if isinstance(output, tuple) else output
+
+                    B, C, D, H, W = seg.shape
+                    gt_seg = torch.zeros(B, D, H, W,
+                                        dtype=torch.long,
+                                        device=self.device)
+                    for b, t in enumerate(target):
+                        for mask, label in zip(t['masks'], t['labels']):
+                            gt_seg[b][mask.bool()] = label
+                    l =cnn_compute_ce_loss(seg, gt_seg) + cnn_compute_dice_loss(seg,gt_seg,self.num_classes)
+                else:    
+                    l = compute_loss_hungarian(
+                        outputs=output,
+                        targets=target,
+                        idx=self.epoch,
+                        matcher=self.matcher,
+                        num_classes=self.num_classes,
+                        cost_weight=[2, 5, 5],
+                    )
+            if do_backprop:
+                self.amp_grad_scaler.scale(l).backward()
+                self.amp_grad_scaler.step(self.optimizer)
+                self.amp_grad_scaler.update()
+        else:
+            output = self.network(data)
+            del data
+
+            if not self.network.is_max:
+                #CN-only mode
+                seg = output[0] if isinstance(output, tuple) else output
+
+                B, C, D, H, W = seg.shape
+                gt_seg = torch.zeros(B, D, H, W,
+                                    dtype=torch.long,
+                                    device=self.device)
+                for b, t in enumerate(target):
+                        for mask, label in zip(t['masks'], t['labels']):
+                            gt_seg[b][mask.bool()] = label
+                l =cnn_compute_ce_loss(seg, gt_seg) + cnn_compute_dice_loss(seg,gt_seg,self.num_classes)
+            else:
+                #set to batch dice loss
                 l = compute_loss_hungarian(
                     outputs=output,
                     targets=target,
@@ -137,22 +190,6 @@ class TransUNetTrainer:
                     num_classes=self.num_classes,
                     cost_weight=[2, 5, 5],
                 )
-            if do_backprop:
-                self.amp_grad_scaler.scale(l).backward()
-                self.amp_grad_scaler.step(self.optimizer)
-                self.amp_grad_scaler.update()
-        else:
-            output = self.network(data)
-            del data
-            #set to batch dice loss
-            l = compute_loss_hungarian(
-                outputs=output,
-                targets=target,
-                idx=self.epoch,
-                matcher=self.matcher,
-                num_classes=self.num_classes,
-                cost_weight=[2, 5, 5],
-            )
             if do_backprop:
                 l.backward()
                 self.optimizer.step()
@@ -206,7 +243,7 @@ class TransUNetTrainer:
         self.visualize_loss()
 
     def visualize_loss(self):
-        plt.figure(figsize=(self.save_every,7))
+        plt.figure(figsize=(10,7))
         plt.plot(self.all_tr_losses, label='train loss',color='blue')
         plt.plot(self.all_val_losses, label='val loss', color='red')
         plt.xlabel('epoch')

@@ -213,7 +213,7 @@ class TransUNet(NeuralNetwork):
 
         self.conv_pad_sizes = []
         for krnl in self.conv_kernel_sizes:
-            self.conv_pad_sizes.append([1 if i == 3 else 0 for i in krnl])
+            self.conv_pad_sizes.append([1 if i == 3 else 0 for i in krnl]) 
 
         if max_num_features is None:
             if self.conv_op == nn.Conv3d:
@@ -228,13 +228,13 @@ class TransUNet(NeuralNetwork):
         self.td = []
         self.tu = []
 
-        self.fams = [] #not sure what this list is for but they have it in becks code
+        self.fams = [] #for feature alignment module
 
 
         output_features = base_num_features
         input_features = input_channels
 
-        for d in range(num_pool):
+        for d in range(num_pool): #num_pool set to 5
             # determine the first stride
             if d != 0 and self.convolutional_pooling:
                 first_stride = pool_op_kernel_sizes[d - 1]
@@ -250,6 +250,7 @@ class TransUNet(NeuralNetwork):
                                                               self.norm_op_kwargs, self.dropout_op,
                                                               self.dropout_op_kwargs, self.nonlin, self.nonlin_kwargs,
                                                               first_stride, basic_block=basic_block))
+   
             if not self.convolutional_pooling:
                 self.td.append(pool_op(pool_op_kernel_sizes[d]))
             input_features = output_features
@@ -376,7 +377,6 @@ class TransUNet(NeuralNetwork):
                     "use_layer_scale": decoder_layer_scale,
             }
             cfg['non_object'] = is_max_cls
-            print("Using TransformerDecoder..")
 
             input_proj_list = [] # from low to high resolution
             decoder_channels = [320, 256, 128, 64, 32, 32]
@@ -428,9 +428,10 @@ class TransUNet(NeuralNetwork):
         # --- Encoder ---
         for d in range(len(self.conv_blocks_context) - 1):
             x = self.conv_blocks_context[d](x) #conv block
+    
             skips.append(x)                   #save for skip connection 
             if not self.convolutional_pooling:
-                x = self.td[d](x)              #pool (downsample) 
+                x = self.td[d](x)
         
         x = self.conv_blocks_context[-1](x)    # bottleneck conv
 
@@ -490,6 +491,7 @@ class TransUNet(NeuralNetwork):
 
             if self.is_max_cls and self.is_max_ds:
                 if self._deep_supervision and self.do_ds:
+                    print("We are within the 2nd if statement...")
                     return [predictions] + [i(j) for i, j in zip(list(self.upscale_logits_ops)[::-1], seg_outputs[:-1][::-1])]
                 return predictions
 
@@ -503,3 +505,12 @@ class TransUNet(NeuralNetwork):
             else:
                 raise NotImplementedError
         #############################
+
+        #FOR WHEN USING CNN-ONLY SETTINGS
+        if self._deep_supervision and self.do_ds: # assuming turn off ds
+            a = tuple([seg_outputs[-1]] + [i(j) for i, j in zip(list(self.upscale_logits_ops)[::-1], seg_outputs[:-1][::-1])])
+
+            return tuple([seg_outputs[-1]] + [i(j) for i, j in zip(list(self.upscale_logits_ops)[::-1], seg_outputs[:-1][::-1])])
+        else:
+
+            return seg_outputs[-1]

@@ -366,3 +366,34 @@ def get_uncertain_point_coords_with_randomness(
         ) # [K, 12544, 3]
 
     return point_coords
+
+
+
+def cnn_compute_ce_loss(seg_logits, gt_seg):
+    """ce loss"""
+    loss = F.cross_entropy(seg_logits, gt_seg)
+    return loss
+
+def cnn_compute_dice_loss(seg_logits, gt_seg, NUM_CLASSES):
+        """
+        converts ground truth segmentation to one-hot 
+        so shapes match seg
+        """
+        assert isinstance(gt_seg, torch.Tensor), f"gt_seg must be tensor, got {type(gt_seg)}"
+    
+        gt_one_hot = F.one_hot(gt_seg, num_classes=NUM_CLASSES) # (B,D,H,W,C)
+        gt_one_hot = gt_one_hot.permute(0,4,1,2,3).float()        # (B,C,D,H,W)
+
+        seg_soft = F.softmax(seg_logits, dim=1)
+
+        loss_dice = 0.0
+
+        for c in range(1, NUM_CLASSES):
+            pred = seg_soft[:, c].flatten()
+            gt = gt_one_hot[:, c].flatten()
+            num = 2 * (pred * gt).sum()
+            den = pred.sum() + gt.sum() + 1e-8
+            loss_dice += 1 - (num +1) / (den + 1)
+        loss_dice /= (NUM_CLASSES - 1)
+        return loss_dice
+   
