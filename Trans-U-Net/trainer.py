@@ -264,6 +264,7 @@ class TransUNetTrainer:
         plt.title(self.plot_title)
         plt.legend()
         plt.grid(True)
+        plt.savefig(self.output_folder + self.plot_title+ '.jpg')
         plt.show()
 
 
