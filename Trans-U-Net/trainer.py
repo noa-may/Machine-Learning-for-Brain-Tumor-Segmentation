@@ -282,7 +282,7 @@ class TransUNetTrainer:
 
     def load_checkpoint(self, path):
         """resume training from checkpoint"""
-        checkpoint = torch.load(path, map_location=self.device)
+        checkpoint = torch.load(path, map_location=self.device, weights_only=False)
         self.network.load_state_dict(checkpoint['model_state_dict'])
         self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
         if self.fp16 and checkpoint['amp_grad_scaler'] is not None:
