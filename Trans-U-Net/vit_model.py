@@ -130,19 +130,20 @@ class VITBlock(nn.Module):
         self.ffn = MLP(config)
         self.attn = Attention(config, vis)
 
+        #Layerscale multiplies vector with small intialized values to supresse new informaton and stabilize models
         self.ls1 = LayerScale(config.hidden_size, init_values=1e-5) if use_layer_scale else nn.Identity()
         self.ls2 = LayerScale(config.hidden_size, init_values=1e-5) if use_layer_scale else nn.Identity()
 
     def forward(self, x):
-        h = x
+        h = x                      #save h as residual
         x = self.attention_norm(x)
-        x, weights = self.attn(x)
-        x = x + self.ls1(h)
+        x, weights = self.attn(x)  #x is attention output
+        x = h + self.ls1(x)        #should be adding residual to newly scaled info
 
         h = x
         x = self.ffn_norm(x)
         x = self.ffn(x)
-        x = x + self.ls2(h)
+        x = h + self.ls2(x)
         return x, weights
     
 

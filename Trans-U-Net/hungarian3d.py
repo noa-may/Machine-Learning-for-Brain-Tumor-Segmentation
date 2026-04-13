@@ -85,9 +85,7 @@ class HungarianMatcher3D(nn.Module):
             inputs, torch.zeros_like(inputs), reduction="none"
         )
 
-        loss = torch.einsum("nc,mc->nm", pos, targets) + torch.einsum(
-            "nc,mc->nm", neg, (1 - targets)
-        )
+        loss = torch.einsum("nc,mc->nm", pos / hw, targets) + torch.einsum("nc,mc->nm", neg / hw, (1 - targets))
 
         return loss / hw
 
@@ -115,12 +113,24 @@ class HungarianMatcher3D(nn.Module):
 
             # target_onehot = torch.zeros_like(tgt_mask, device=out_mask.device)
             # target_onehot.scatter_(1, targets.long(), 1)
+            # ── add this diagnostic ────────────────────────────
+            # print(f"batch {b}:")
+            # print(f"  num_queries: {num_queries}")
+            # print(f"  tgt_ids:     {tgt_ids}")
+            # print(f"  tgt_mask:    {tgt_mask.shape}")
+            # print(f"  out_prob:    {out_prob.shape}")
+            # print(f"  out_mask:    {out_mask.shape}")
+            # print(f"  tgt_mask sum per organ: {tgt_mask.sum(dim=[1,2,3])}")
+        # ──────────────────────────────────────────────────
 
             cost_class = -out_prob[:, tgt_ids] # [num_queries, K]
 
             with autocast(device_type='cuda'):
                 out_mask = out_mask.float()
                 tgt_mask = tgt_mask.float()
+
+                out_mask = torch.clamp(out_mask, min=-10.0, max=10.0) #clamped mask value
+
                 cost_dice = self.compute_dice(out_mask, tgt_mask)
                 cost_mask = self.compute_ce(out_mask, tgt_mask)
 
@@ -132,6 +142,10 @@ class HungarianMatcher3D(nn.Module):
             )
 
             C = C.reshape(num_queries, -1).cpu() # (num_queries, K)
+            # print(f"  C shape: {C.shape}")
+            # print(f"  C range: {C.min():.3f} to {C.max():.3f}")
+            # print(f"  C has nan: {torch.isnan(C).any()}")
+            # print(f"  C has inf: {torch.isinf(C).any()}")
 
             # linear_sum_assignment return a tuple of two arrays: row_ind, col_ind, the length of array is min(N_q, K)
             # The cost of the assignment can be computed as cost_matrix[row_ind, col_ind].sum()
@@ -254,9 +268,8 @@ def compute_loss_hungarian(outputs, targets, idx, matcher, num_classes, point_re
     else:
         loss_cls = F.cross_entropy(src_logits.transpose(1, 2), target_classes)
 
-    #loss = (cost_weight[0]/10)*loss_cls + (cost_weight[1]/10)*loss_mask_ce + (cost_weight[2]/10)*loss_mask_dice # 2:5:5, like hungarian matching
+    loss = (cost_weight[0]/10)*loss_cls + (cost_weight[1]/10)*loss_mask_ce + (cost_weight[2]/10)*loss_mask_dice # 2:5:5, like hungarian matching
     # print("idx {}, loss {}, loss_cls {}, loss_mask_ce {}, loss_mask_dice {}".format(idx, loss, loss_cls, loss_mask_ce, loss_mask_dice))
-    loss = loss_mask_dice
     return loss
 
 

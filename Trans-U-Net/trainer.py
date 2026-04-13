@@ -38,6 +38,7 @@ class TransUNetTrainer:
                  num_classes=10,
                  patch_size=(40, 224, 192),
                  batch_size=2,
+                 plot_title = "Model",
                  ):
 
         self.output_folder         = output_folder
@@ -51,13 +52,14 @@ class TransUNetTrainer:
         self.patch_size            = patch_size
         self.batch_size            = batch_size
         self.epoch                 = 0
+        self.plot_title            = plot_title + " Loss"
 
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         print(f"training on: {self.device}")
 
         # loss tracking
-        self.all_tr_losses  = []
-        self.all_val_losses = []
+        self.all_tr_losses  = [None] * self.max_num_epochs
+        self.all_val_losses = [None] * self.max_num_epochs
 
         os.makedirs(output_folder, exist_ok=True)
 
@@ -139,6 +141,14 @@ class TransUNetTrainer:
             with autocast(device_type='cuda'):
                 output = self.network(data)
                 del data
+                        # check for NaN
+                #for diagnosing erorr when using TransformerDecoder
+                # if torch.isnan(output['pred_masks']).any():
+                #     print(f"NaN in pred_masks at epoch {self.epoch}")
+                # if torch.isnan(output['pred_logits']).any():
+                #     print(f"NaN in pred_logits at epoch {self.epoch}")
+                # print(f"pred_masks range: {output['pred_masks'].min():.3f} to {output['pred_masks'].max():.3f}")
+
                 #CNN-Only mode
                 if not self.network.is_max:
                     seg = output[0] if isinstance(output, tuple) else output
@@ -202,27 +212,30 @@ class TransUNetTrainer:
         main training loop.
         structure taken from network_trainer.py run_training() lines 484-554
         """
+        # loss tracking
+        self.all_tr_losses  = [None] * self.max_num_epochs
+        self.all_val_losses = [None] * self.max_num_epochs
         while self.epoch < self.max_num_epochs:
             print(f"\n── epoch {self.epoch} ──────────────────────")
 
             # ── train ──────────────────────────
             self.network.train()
-            train_losses = []
-            for _ in range(self.num_batches_per_epoch):
+            train_losses = [None] * self.num_batches_per_epoch
+            for i in range(self.num_batches_per_epoch):
                 l = self.run_iteration(tr_gen, do_backprop=True)
-                train_losses.append(l)
-            self.all_tr_losses.append(np.mean(train_losses))
-            print(f"train loss: {self.all_tr_losses[-1]:.4f}")
+                train_losses[i]= l
+            self.all_tr_losses[self.epoch] = np.mean(train_losses) #self.all_tr_losses should be len(self.max_num_epochs)
+            print(f"train loss: {self.all_tr_losses[self.epoch]:.4f}")
 
             # ── validate ───────────────────────
             self.network.eval()
-            val_losses = []
+            val_losses = [None] * self.num_val_batches_per_epoch
             with torch.no_grad():
-                for _ in range(self.num_val_batches_per_epoch):
+                for i in range(self.num_val_batches_per_epoch):
                     l = self.run_iteration(val_gen, do_backprop=False)
-                    val_losses.append(l)
-            self.all_val_losses.append(np.mean(val_losses))
-            print(f"val loss:   {self.all_val_losses[-1]:.4f}")
+                    val_losses[i] = l
+            self.all_val_losses[self.epoch] = np.mean(val_losses)
+            print(f"val loss:   {self.all_val_losses[self.epoch]:.4f}")
 
             # ── update learning rate — poly_lr from network_trainer.py
             new_lr = poly_lr(self.epoch, self.max_num_epochs, self.initial_lr, 0.9)
@@ -248,7 +261,7 @@ class TransUNetTrainer:
         plt.plot(self.all_val_losses, label='val loss', color='red')
         plt.xlabel('epoch')
         plt.ylabel('loss')
-        plt.title('Loss')
+        plt.title(self.plot_title)
         plt.legend()
         plt.grid(True)
         plt.show()

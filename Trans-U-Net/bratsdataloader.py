@@ -48,16 +48,19 @@ class BraTSDataset(Dataset):
         case_dir  = os.path.join(self.data_dir, self.cases[idx])
         case_name = self.cases[idx]
 
-        # ── load modalities ────────────────────────────────────
+        # load modalities
         # BraTS has 4 MRI channels
-        volumes = []
+        volumes = [None] * self.NUM_CLASSES
+        i = 0
         for mod in self.modalities:
             path = os.path.join(case_dir, f"{case_name}_{mod}.nii.gz")
             vol  = nib.load(path).get_fdata()          # (H, W, D)
             vol  = vol.transpose(2, 0, 1)              # → (D, H, W)
             vol  = self._normalize(vol)                # normalize per modality
-            volumes.append(vol)
-
+            volumes[i] = vol
+            i+=1
+        # print(f"This is length of volumes {len(volumes)}")
+        # print(f"This is the length of self.modalities {len(self.modalities)}")
         # stack modalities → (C, D, H, W)
         #so that each modality can be interpreted as a channel
         image = np.stack(volumes, axis=0).astype(np.float32)
@@ -79,7 +82,6 @@ class BraTSDataset(Dataset):
         image_t = torch.tensor(image)    # (C, D, H, W)
         seg_t   = torch.tensor(seg).float().unsqueeze(0)  # (1, D, H, W)
 
-        D, H, W = image_t.shape[1:]
         pd, ph, pw = self.patch_size
 
         # resize image — antialiasing for downsampling
@@ -102,27 +104,24 @@ class BraTSDataset(Dataset):
         if self.augment:
             image_resized, seg_resized = self._augment(image_resized, seg_resized)
 
-        
-        masks  = []
-        labels = []
+        #Preallocate memory
+        masks  = [torch.zeros(pd,ph,pw)] * self.NUM_CLASSES
+        labels = [0] * self.NUM_CLASSES
+    
         # ── build targets dict ─────────────────────────────────
         # one binary mask per tumor class present in this crop
         #Encoder Decoder Full TransUnet setup
         for class_idx in range(1, self.NUM_CLASSES):   # skip background
             binary_mask = (seg_resized == class_idx).float()
             if binary_mask.sum() > 0:                  # only include if present
-                masks.append(binary_mask)
-                labels.append(class_idx)
-
-        if len(masks) == 0:
-            # fallback — background only (rare but possible in small crops)
-            masks  = [torch.zeros(pd, ph, pw)]
-            labels = [0]
+                masks[class_idx] = binary_mask
+                labels[class_idx] = class_idx
+   
 
         masks  = torch.stack(masks)                    # (N_organs, D, H, W)
         labels = torch.tensor(labels, dtype=torch.long)
 
-        if self.mode == "CNN": #FOCUS HERE
+        if self.mode == "CNN" or self.mode == "CNN-Transformer": 
             return [case_name, image_resized,labels, masks]
         
         else: #when parameter is set to "ED"
