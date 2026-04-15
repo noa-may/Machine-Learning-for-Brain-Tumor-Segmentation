@@ -87,7 +87,7 @@ class HungarianMatcher3D(nn.Module):
 
         loss = torch.einsum("nc,mc->nm", pos / hw, targets) + torch.einsum("nc,mc->nm", neg / hw, (1 - targets))
 
-        return loss / hw
+        return loss
 
         # target_onehot = torch.zeros_like(output, device=output.device)
         # target_onehot.scatter_(1, target.long(), 1)

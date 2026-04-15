@@ -256,16 +256,72 @@ class TransUNetTrainer:
         self.visualize_loss()
 
     def visualize_loss(self):
-        plt.figure(figsize=(10,7))
-        plt.plot(self.all_tr_losses, label='train loss',color='blue')
-        plt.plot(self.all_val_losses, label='val loss', color='red')
-        plt.xlabel('epoch')
-        plt.ylabel('loss')
-        plt.title(self.plot_title)
-        plt.legend()
-        plt.grid(True)
-        plt.savefig(self.output_folder + self.plot_title+ '.jpg')
+        tr_losses  = [l for l in self.all_tr_losses  if l is not None]
+        val_losses = [l for l in self.all_val_losses if l is not None]
+        epochs     = list(range(len(tr_losses)))
+
+        avg_tr  = np.mean(tr_losses)
+        avg_val = np.mean(val_losses)
+        min_tr  = min(tr_losses)
+        min_val = min(val_losses)
+
+        fig, (ax_plot, ax_table) = plt.subplots(
+            2, 1,
+            figsize=(10, 9),
+            gridspec_kw={'height_ratios': [4, 1]}
+        )
+
+        # ── loss curves ───────────────────────────────────────────
+        ax_plot.plot(epochs, tr_losses,  label='train loss',
+                    color='blue', linewidth=2)
+        ax_plot.plot(epochs, val_losses, label='val loss',
+                    color='red',  linewidth=2, alpha=0.7)
+        ax_plot.axhline(y=avg_tr,  color='blue', linestyle='--',
+                        linewidth=1.2, alpha=0.6,
+                        label=f'avg train: {avg_tr:.4f}')
+        ax_plot.axhline(y=avg_val, color='red',  linestyle='--',
+                        linewidth=1.2, alpha=0.6,
+                        label=f'avg val:   {avg_val:.4f}')
+
+        ax_plot.set_xlabel('epoch')
+        ax_plot.set_ylabel('loss (raw value)')
+        ax_plot.yaxis.set_major_formatter(
+            plt.FuncFormatter(lambda x, _: f'{x:.3f}')
+        )
+        ax_plot.set_title(self.plot_title)
+        ax_plot.legend(loc='upper right')
+        ax_plot.grid(True, alpha=0.3)
+
+        # ── summary table ─────────────────────────────────────────
+        ax_table.axis('off')
+
+        table_data = [
+            ['',      'avg',            'min',            'final'],
+            ['train', f'{avg_tr:.4f}',  f'{min_tr:.4f}',  f'{tr_losses[-1]:.4f}'],
+            ['val',   f'{avg_val:.4f}', f'{min_val:.4f}', f'{val_losses[-1]:.4f}'],
+        ]
+
+        table = ax_table.table(
+            cellText=table_data,
+            cellLoc='center',
+            loc='center',
+        )
+        table.auto_set_font_size(False)
+        table.set_fontsize(11)
+        table.scale(1, 1.8)
+
+        for col in range(4):
+            table[0, col].set_facecolor('#DDEEFF')
+            table[0, col].set_text_props(fontweight='bold')
+            table[1, col].set_facecolor('#EEF4FF')
+            table[2, col].set_facecolor('#FFF0F0')
+
+        plt.tight_layout(pad=2.0)
+
+        save_path = os.path.join(self.output_folder, self.plot_title + '.jpg')
+        plt.savefig(save_path, dpi=150, bbox_inches='tight')
         plt.show()
+        print(f"saved to {save_path}")
 
 
     def save_checkpoint(self, path):
@@ -287,7 +343,9 @@ class TransUNetTrainer:
         self.network.load_state_dict(checkpoint['model_state_dict'])
         self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
         if self.fp16 and checkpoint['amp_grad_scaler'] is not None:
-            self.amp_grad_scaler.load_state_dict(checkpoint['amp_grad_scaler'])
+            scaler_state = checkpoint['amp_grad_scaler']
+            if len(scaler_state) > 0:  # only load if non-empty
+                self.amp_grad_scaler.load_state_dict(scaler_state)
         self.epoch          = checkpoint['epoch']
         self.all_tr_losses  = checkpoint['all_tr_losses']
         self.all_val_losses = checkpoint['all_val_losses']
