@@ -143,35 +143,16 @@ class BraTSDataset(Dataset):
 
 
     def _augment(self, image, seg):
-        """torchio-based augmentation.
-        spatial transforms apply to image AND mask (must stay aligned).
-        intensity transforms apply to image ONLY (corrupting a label map is bad).
-        """
-        import torchio as tio
-
-        # image: (C, D, H, W), seg: (D, H, W) -> make seg (1, D, H, W) for LabelMap
-        subject = tio.Subject(
-            image=tio.ScalarImage(tensor=image),
-            label=tio.LabelMap(tensor=seg.unsqueeze(0).float()),
-        )
-
-        spatial = tio.Compose([
-            tio.RandomFlip(axes=(0, 1, 2)),                 # flip along D, H, or W
-            tio.RandomAffine(scales=0.1, degrees=10),       # small zoom + rotation
-        ])
-
-        # intensity — image only (label is protected by include=['image'])
-        intensity = tio.Compose([
-            tio.RandomNoise(std=0.05),
-            tio.RandomBiasField(),                          # mri bias field artifact
-            tio.RandomGamma(log_gamma=0.3),                 # brightness variation
-        ], include=['image'])
-
-        transformed = tio.Compose([spatial, intensity])(subject)
-
-        image_out = transformed.image.data                      # (C, D, H, W)
-        seg_out = transformed.label.data.squeeze(0).round().long()  # (D, H, W)
-        return image_out, seg_out
+        """random flips, allows us to get more out of our data"""
+        # random flip along depth,
+        if torch.rand(1) > 0.5:
+            image = torch.flip(image, dims=[1])
+            seg   = torch.flip(seg,   dims=[0])
+        # random flip along height
+        if torch.rand(1) > 0.5:
+            image = torch.flip(image, dims=[2])
+            seg   = torch.flip(seg,   dims=[1])
+        return image, seg
 
 
 # ── Step 2: Collate function ───────────────────────────────────
@@ -231,9 +212,7 @@ def create_brats_dataloaders(mode,
                               patch_size=(40, 224, 224),
                               batch_size=2,
                               train_ratio=0.8,
-                              num_workers=2,
-                              is_vit_pretrain=False,    # accepted for compat; not used here
-                              **kwargs):
+                              num_workers=2):
     """split dataset into train/val and create infinite generators"""
 
     dataset = BraTSDataset(
