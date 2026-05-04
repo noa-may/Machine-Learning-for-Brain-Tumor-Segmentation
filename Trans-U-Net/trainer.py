@@ -36,7 +36,7 @@ class TransUNetTrainer:
                  fp16=True,               # mixed precision — halves memory
                  save_every=50,
                  num_classes=10,
-                 patch_size=(40, 224, 192),
+                 patch_size=(224, 224, 144),
                  batch_size=2,
                  plot_title = "Model",
                  ):

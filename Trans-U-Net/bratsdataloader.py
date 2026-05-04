@@ -7,6 +7,12 @@ from torch.utils.data import Dataset, DataLoader
 from resize_right import resize
 import interp_methods
 
+"""
+BraTSDataset loader that finds all cases from directory and stacks modalities as classes
+so they can be interpreted as channels
+
+"""
+
 # ── Step 1: BraTS Dataset ──────────────────────────────────────
 class BraTSDataset(Dataset):
 
@@ -59,8 +65,7 @@ class BraTSDataset(Dataset):
             vol  = self._normalize(vol)                # normalize per modality
             volumes[i] = vol
             i+=1
-        # print(f"This is length of volumes {len(volumes)}")
-        # print(f"This is the length of self.modalities {len(self.modalities)}")
+
         # stack modalities → (C, D, H, W)
         #so that each modality can be interpreted as a channel
         image = np.stack(volumes, axis=0).astype(np.float32)
@@ -121,15 +126,16 @@ class BraTSDataset(Dataset):
         masks  = torch.stack(masks)                    # (N_organs, D, H, W)
         labels = torch.tensor(labels, dtype=torch.long)
 
-        if self.mode == "CNN" or self.mode == "CNN-Transformer": 
+        #CNN-only and Encoder-only (CE+ Diceloss)
+        if self.mode in ("CNN", "CNN-Transformer"): 
             return [case_name, image_resized,labels, masks]
-        
-        else: #when parameter is set to "ED"
+        else: #input should be "ED", mask classification configs - Hungarian
             return {
                 'data':   image_resized,                   # (C, D, H, W)
                 'target': [{'labels': labels, 'masks': masks}],
                 'case':   case_name,
             }
+
 
     def _normalize(self, vol):
         """z-score normalization per volume — standard for MRI"""

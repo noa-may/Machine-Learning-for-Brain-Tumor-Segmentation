@@ -16,6 +16,22 @@ from torch.amp import autocast
 from d2util import configurable, Conv2d
 from utils import LayerScale
 
+"""
+This code is adapted from the implementation in:
+
+Beckschen, 3D-TransUNet repository
+https://github.com/Beckschen/3D-TransUNet
+
+Specifically:
+mask2former_transformer_decoder3d.py
+
+Modifications:
+- added StandardTransFormerDecoder class to bottom of script
+
+Original authors retain all rights under the repository’s license.
+"""
+
+
 TRANSFORMER_DECODER_REGISTRY = Registry("TRANSFORMER_MODULE")
 
 class SelfAttentionLayer(nn.Module):
@@ -508,38 +524,47 @@ class MultiScaleMaskedTransformerDecoder3d(nn.Module):
         else:
             return [{"pred_masks": b} for b in outputs_seg_masks[:-1]]
 
+'''
+The following block of code was custom made in order to order to asses the lower bound performance when the model uses a decoder phase
+This means we:
+- flatten everything into combined sequence
+- remove masked attention
+- perform a single prediction at the end as opposed to at every layer
+- No coarse-fine attention refinement implemented
+'''
+
 class StandardTransformerDecoder(nn.Module):
     def __init__(self, in_channels, mask_classification, num_classes, hidden_dim, num_queries, nheads, dim_feedforward,
                  dec_layers, pre_norm, mask_dim, enforce_input_project, non_object =False, dropout=0.1, **kwargs):
 
         super().__init__()
 
-        #Two query embeddings
-        self.query_feat = nn.Embedding(num_queries, hidden_dim) #content
-        self.query_embed = nn.Embedding(num_queries, hidden_dim) #positional
-        self.mask_classification = mask_classification
+        #Learnable queries two separate embeddings
+        self.query_feat = nn.Embedding(num_queries, hidden_dim)     #content-> "what should I look for"
+        self.query_embed = nn.Embedding(num_queries, hidden_dim)    #positional -> "where should i look"
+        self.mask_classification = mask_classification              #set to is_max_cls
 
-        #input projection
+        #ensures input projection alignment (in_channels = hiddem_dims)
         if in_channels != hidden_dim or enforce_input_project:
             self.input_proj = nn.Conv3d(in_channels, hidden_dim, kernel_size=1)
-            nn.init.kaiming_uniform_(self.input_proj.weight, a=1) #optimzes for num of features
-            nn.init.constant_(self.input_proj.bias,0) #zeros for bias
+            nn.init.kaiming_uniform_(self.input_proj.weight, a=1)    #optimzes for num of features
+            nn.init.constant_(self.input_proj.bias,0)                #zeros for bias
         else:
             self.input_proj = nn.Identity()
 
-        #Three modules
-
+        #The following 3 blocks of code create  three layer lists; one per decoder layer (which in this case is 10)--------------------------
+     
+        #This portion allows cross talk between quieries -> is the self attention (MHSA) portion of the Masked Cross attention block in fig 1.
         self.self_attn_layers = nn.ModuleList([
             SelfAttentionLayer(hidden_dim, nheads, dropout, normalize_before=pre_norm)
             for _ in range(dec_layers)
             ])
 
-
+        #connects CNN spatial features to queries
         self.cross_attn_layers = nn.ModuleList([
             CrossAttentionLayer(hidden_dim,nheads, dropout, normalize_before=pre_norm)
             for _ in range(dec_layers)
         ])
-
 
         self.ffn_layers = nn.ModuleList([
             FFNLayer(hidden_dim, dim_feedforward, dropout, normalize_before=pre_norm)
@@ -553,19 +578,21 @@ class StandardTransformerDecoder(nn.Module):
             self.class_embed = nn.Linear(hidden_dim, num_classes + int(non_object))
 
     def forward(self, x, mask_features, mask=None):
+        #flatten spatial dims
         if isinstance(x, list):
             src = []
             for feat in x:
                 feat = self.input_proj(feat) if not isinstance(self.input_proj, nn.Identity) else feat
-                src.append(feat.flatten(2).permute(2, 0, 1))  # (DHW, B, C)
+                src.append(feat.flatten(2).permute(2, 0, 1))        # (DHW, B, C)
             src = torch.cat(src, dim=0)
         else:
-            src = self.input_proj(x).flatten(2).permute(2, 0, 1)  # (DHW, B, C)
+            src = self.input_proj(x).flatten(2).permute(2, 0, 1)    # (DHW, B, C)
 
         bs = src.shape[1]
 
-        query_embed = self.query_embed.weight.unsqueeze(1).repeat(1, bs, 1)
-        output      = self.query_feat.weight.unsqueeze(1).repeat(1, bs, 1)
+        #initialize queries
+        query_embed = self.query_embed.weight.unsqueeze(1).repeat(1, bs, 1) # positional 
+        output      = self.query_feat.weight.unsqueeze(1).repeat(1, bs, 1)  # content
 
         for i in range(len(self.cross_attn_layers)):
             output = self.cross_attn_layers[i](output, src, query_pos=query_embed)

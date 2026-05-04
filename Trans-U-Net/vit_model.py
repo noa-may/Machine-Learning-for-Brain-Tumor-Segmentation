@@ -13,7 +13,30 @@ from scipy import ndimage
 
 from utils import np2th, activation_fns, LayerScale
 
+
+"""
+This code is adapted from the implementation in:
+
+Beckschen, 3D-TransUNet repository
+https://github.com/Beckschen/3D-TransUNet
+
+Specifically:
+vit_modeling.py
+
+Modifications:
+- modified line 99 in Beckschen to 'activation_fns["gelu"]' within MLP class, imported activation_fns from utils.py
+- changed Block class to VITBlock class
+- modified line 185 and 190 in Beckschen to 'x = h + self.ls1(x)' and 'x = h + self.ls2(x)' respectively - this adds residuals to newly scaled info
+- removed 'def load_from' from within Beckschen Block class (our VITBlock class)
+- removed 'def load_from' from within Beckschen Transformer class
+
+
+Original authors retain all rights under the repository’s license.
+"""
 class Attention(nn.Module):
+    """
+    class defining SELF attention blocks
+    """
     def __init__(self, config, vis):
         super(Attention, self).__init__()
         self.vis = vis
@@ -62,6 +85,9 @@ class Attention(nn.Module):
 
     
 class MLP(nn.Module):
+    """
+    Multi-Layer Perceptron block 
+    """
     def __init__(self, config):
         super(MLP, self).__init__()
         self.fc1 = Linear(config.hidden_size, config.transformer["mlp_dim"])
@@ -88,8 +114,8 @@ class MLP(nn.Module):
 
 class Embeddings(nn.Module):
     """
-    Construct the embeddings from patch, position embeddings; 
-    will want to compress this later with QJL 
+    Construct the embeddings from patch, position embeddings 
+    (gives position embeddings spatial identity)
     """
     def __init__(self, config, feat_size, in_channels = 3):
         super(Embeddings, self).__init__()
@@ -111,16 +137,20 @@ class Embeddings(nn.Module):
         self.dropout = Dropout(config.transformer["dropout_rate"])
 
     def forward(self, x):
-        features = None # not a hybrid model
+        features = None              # not a hybrid model
         x = self.patch_embeddings(x) # (B, hidden.n_patches^(1/2), n_patches(1/2))
-        x = x.flatten(2)
-        x = x.transpose(-1, -2) # (B, n_patches, hidden)
+        x = x.flatten(2)             # collapse into a sequence
+        x = x.transpose(-1, -2)      # (B, n_patches, hidden), swaps channels and sequence so that tokens are rows
 
-        embeddings = x + self.position_embeddings
+        embeddings = x + self.position_embeddings #position_embeddings initally starts at zero, added to x to give spatial identity
         embeddings = self.dropout(embeddings)
-        return embeddings, features
+        return embeddings, features 
     
 class VITBlock(nn.Module):
+    """
+    Implements equations 2 and 3 from paper,
+    feeds residuals to attention ouput, then uses that on MLP layer to calculate l-th layer
+    """
     def __init__(self, config, vis, use_layer_scale):
         super(VITBlock, self).__init__()
         self.hidden_size = config.hidden_size
@@ -135,11 +165,12 @@ class VITBlock(nn.Module):
         self.ls2 = LayerScale(config.hidden_size, init_values=1e-5) if use_layer_scale else nn.Identity()
 
     def forward(self, x):
-        h = x                      #save h as residual
-        x = self.attention_norm(x)
-        x, weights = self.attn(x)  #x is attention output
-        x = h + self.ls1(x)        #should be adding residual to newly scaled info
+        h = x                          #save h as residual
+        x = self.attention_norm(x)     #runs layer norm
+        x, weights = self.attn(x)      # x is attention output, self.attn(x) computes 12-head self attention
+        x = h + self.ls1(x)            #should be adding residual to newly scaled info
 
+        # adding previous x to MLP branch below
         h = x
         x = self.ffn_norm(x)
         x = self.ffn(x)
@@ -148,6 +179,10 @@ class VITBlock(nn.Module):
     
 
 class Encoder(nn.Module):
+    """
+    Chains 12 ViTBlock instances via copy.deepcopy,
+    vis = False by default to keep attn_weights empty to save memory (not important to training)
+    """
     def __init__(self, config, vis, use_layer_scale):
         super(Encoder, self).__init__()
         self.vis = vis
@@ -168,6 +203,10 @@ class Encoder(nn.Module):
     
 
 class Transformer(nn.Module):
+    """
+    High level wrapper, takes CNN bottleneck -> embeds -> encodes and
+    reshapes into expected size for CNN decoder 
+    """
     def __init__(self, config, feat_size, vis, feat_channels, use_layer_scale):
         super(Transformer, self).__init__()
         self.embeddings = Embeddings(config, feat_size=feat_size, in_channels=feat_channels)
@@ -175,14 +214,13 @@ class Transformer(nn.Module):
 
     def forward(self, input_ids):
 
-        embedding_output, features = self.embeddings(input_ids)
+        embedding_output, features = self.embeddings(input_ids) #receives CNN bottleneck
         encoded, attn_weights = self.encoder(embedding_output)  # (B, n_patch, hidden)
 
-        B, n_patch, hidden = encoded.size()  # reshape from (B, n_patch, hidden) to (B, h, w, hidden)
+        B, n_patch, hidden = encoded.size()                     # reshape from (B, n_patch, hidden) to (B, h, w, hidden)
         h, w, d = input_ids.shape[2:]
         x = encoded.permute(0, 2, 1)
         encoded = x.contiguous().view(B, hidden, h, w, d)
-        # encoded = self.conv_more(x)
         return encoded, attn_weights
 
 

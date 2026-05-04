@@ -8,6 +8,21 @@ from typing import List, Optional
 from torch.nn import functional as F
 from fvcore.common.config import CfgNode as _CfgNode
 
+"""
+This code is adapted from the implementation in:
+
+Beckschen, 3D-TransUNet repository
+https://github.com/Beckschen/3D-TransUNet
+
+Specifically:
+d2util.py
+
+Modifications:
+- no modifications were made, code used as is
+
+Original authors retain all rights under the repository’s license.
+"""
+
 # from detectron2.layers import Conv2d
 class Conv2d(torch.nn.Conv2d):
     """

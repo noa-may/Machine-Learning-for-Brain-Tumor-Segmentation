@@ -1,5 +1,18 @@
 import ml_collections
+"""
+This code is adapted from the implementation in:
 
+Beckschen, 3D-TransUNet repository
+https://github.com/Beckschen/3D-TransUNet
+
+Specifically:
+vit_configs.py
+
+Modifications:
+- removed everything else besides get_b16_config
+
+Original authors retain all rights under the repository’s license.
+"""
 def get_b16_config():
     """Returns the ViT-B/16 configuration from paper implementation; may be main config"""
     config = ml_collections.ConfigDict()

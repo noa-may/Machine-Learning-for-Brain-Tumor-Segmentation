@@ -4,7 +4,25 @@ import torch.nn as nn
 from resize_right import resize
 import interp_methods
 #from . import vit_configs as configs
+"""
+This code is adapted from the implementation in:
 
+Beckschen, 3D-TransUNet repository
+https://github.com/Beckschen/3D-TransUNet
+
+Specifically:
+vit_modeling.py and transunet3d_model.py
+
+Modifications:
+- This file stiches together the following function and classes in a single file for ease of use
+- np2th and Layerscale obtained from vit_modeling.py
+- Upsample obtained from transunet3d_model.py
+
+- the ImageDownsample class was a custom class Class made 
+  for downsampling 5D tensors from 3D image data to be able to run on local computers.
+  
+Original authors retain all rights under the repository’s license.
+"""
 
 swish =  lambda x: x * torch.sigmoid(x)
 activation_fns = {"gelu": torch.nn.functional.gelu, "relu": torch.nn.functional.relu, "swish" : swish}
@@ -26,7 +44,7 @@ class LayerScale(nn.Module):
         return x.mul_(self.gamma) if self.inplace else x * self.gamma
 
 
-class Upsample(nn.Module): # will want to modify this, likely
+class Upsample(nn.Module):
     def __init__(self, size = None, scale_factor = None, mode = 'trilinear', align_corners = False):
         super(Upsample, self).__init__()
 
@@ -40,8 +58,10 @@ class Upsample(nn.Module): # will want to modify this, likely
         align_corners = self.align_corners)
 
 class ImageDownsample():
-    """Class made for downsampling 5D tensors from 3D image data to be able to run on local computers.
-        Image is assumed to be provided in x, y, z format. """
+    """
+    Class made for downsampling 5D tensors from 3D image data to be able to run on local computers.
+    Image is assumed to be provided in x, y, z format. 
+    """
     def __init__(self, img_data, max_dhw = (64, 64, 64), is_numpy = True):
         if is_numpy:
             w, h, d = img_data.shape

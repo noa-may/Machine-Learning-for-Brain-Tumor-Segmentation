@@ -8,7 +8,9 @@ This project explores transformer-based architectures for brain tumor segmentati
 
 ```
 277B_FinalProject/
-  Fractal U-Net (1).ipynb        2D pipeline: EDA, baseline U-Net, FractalUNet, training
+  Fractal U-Net/
+  Final_Fractal_U_Net_Model.ipynb 2D pipeline: EDA, FractalUNet, training
+  Fractal_U_Net_Demo.zip         Deliverable for running the FractalUNet Model on a set of sample images
   u_transformer_train.ipynb      3D training pipeline with MONAI
   u_transformer.ipynb            U-Transformer model definition and single inference pass
   u_transformer_kv_cache.ipynb   Same model with KV caching and torch.compile
@@ -28,7 +30,7 @@ This project explores transformer-based architectures for brain tumor segmentati
 
 ### Fractal U-Net
 
-This works on 2D slices. We replace every standard conv block in a U-Net with a FractalBlock, which runs three parallel conv paths at depths 1, 2, and 3 and merges them with a 1x1 conv. The idea is to capture features at different scales without needing attention. The encoder goes 4ch to 16 to 32 with MaxPool, bottleneck is 32 to 64, decoder mirrors back up with ConvTranspose2d and skip connections, output is a 1 channel binary mask. We use BCEWithLogitsLoss, Adam at lr=1e-3, batch size 8, and 240x240x4 inputs. The notebook also trains a baseline U-Net with the same config for direct comparison.
+This works on 2D slices. We replace every standard conv block in a U-Net with a FractalBlock, which runs three parallel conv paths at depths 1, 2, and 3 and merges them with a 1x1 conv. The idea is to capture features at different scales without needing attention. The encoder goes 4ch to 16 to 32 with MaxPool, bottleneck is 32 to 64, decoder mirrors back up with ConvTranspose2d and skip connections, output is a 1 channel binary mask. We use BCEWithLogitsLoss, Adam at lr=1e-3, batch size 8, and 240x240x4 inputs.
 
 ### U-Transformer
 
