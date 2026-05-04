@@ -347,7 +347,7 @@ class TransUNet(NeuralNetwork):
         #Transformer configuration
         if self.is_max_bottleneck_transformer:
             #print("Using Transformer Encoder..")
-            self.patch_size = patch_size #e.g [48,192,192]
+            self.patch_size = patch_size #e.g [d, h, w]
             config_vit = CONFIGS_ViT['ViT-B_16']
             config_vit.transformer.num_layers = vit_depth
             config_vit.hidden_size = vit_hidden_size # 768
