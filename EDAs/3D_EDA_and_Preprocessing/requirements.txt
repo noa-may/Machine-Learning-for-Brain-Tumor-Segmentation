@@ -1,0 +1,11 @@
+monai[all]==1.5.2
+nibabel
+h5py
+torch>=2.0.0
+numpy
+matplotlib
+scikit-learn
+kagglehub
+requests
+scipy
+scikit-image
