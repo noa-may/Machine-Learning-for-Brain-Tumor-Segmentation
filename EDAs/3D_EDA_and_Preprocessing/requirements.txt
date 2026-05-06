@@ -1,43 +1,11 @@
-{
- "cells": [
-  {
-   "cell_type": "raw",
-   "id": "912a84f8-037c-4851-bce6-3bd35f99362d",
-   "metadata": {},
-   "source": [
-    "monai[all]==1.5.2\n",
-    "nibabel\n",
-    "h5py\n",
-    "torch\n",
-    "numpy\n",
-    "matplotlib\n",
-    "scikit-learn\n",
-    "kagglehub\n",
-    "requests\n",
-    "scipy\n",
-    "scikit-image"
-   ]
-  }
- ],
- "metadata": {
-  "kernelspec": {
-   "display_name": "Python (monai3d)",
-   "language": "python",
-   "name": "monai3d"
-  },
-  "language_info": {
-   "codemirror_mode": {
-    "name": "ipython",
-    "version": 3
-   },
-   "file_extension": ".py",
-   "mimetype": "text/x-python",
-   "name": "python",
-   "nbconvert_exporter": "python",
-   "pygments_lexer": "ipython3",
-   "version": "3.10.20"
-  }
- },
- "nbformat": 4,
- "nbformat_minor": 5
-}
+monai[all]==1.5.2
+nibabel
+h5py
+torch>=2.0.0
+numpy
+matplotlib
+scikit-learn
+kagglehub
+requests
+scipy
+scikit-image

@@ -10,7 +10,19 @@ This project explores transformer-based architectures for brain tumor segmentati
 277B_FinalProject/
   Fractal U-Net/
   Final_Fractal_U_Net_Model.ipynb 2D pipeline: EDA, FractalUNet, training
-  Fractal_U_Net_Demo.zip         Deliverable for running the FractalUNet Model on a set of sample images
+  Fractal_U-Net_Demo/             Deliverable for running the FractalUNet Model on a set of sample images
+  
+      __pycache__/                     Python cache files
+      sample_data/                     Sample MRI inputs (.pt files)
+      weights/                         Trained model weights
+
+      Fract_Submission.ipynb           Notebook which created the weights for this demo
+      Makefile                         Automation for setup/run/reset
+      README.md                        Instructions for running the demo
+      model.py                         Fractal U-Net model definition
+      requirements.txt                 Python dependencies
+      run_fractal_U_net_demo.py        Script to run inference on sample data
+
   u_transformer_train.ipynb      3D training pipeline with MONAI
   u_transformer.ipynb            U-Transformer model definition and single inference pass
   u_transformer_kv_cache.ipynb   Same model with KV caching and torch.compile
