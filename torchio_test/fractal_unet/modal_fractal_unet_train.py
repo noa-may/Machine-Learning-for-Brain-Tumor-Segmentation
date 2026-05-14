@@ -319,15 +319,6 @@ def train(
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     bce = nn.BCEWithLogitsLoss()  # wants raw logits, does sigmoid internally
 
-    # load resumed state now that model exists
-    if _resume_state is not None:
-        model.load_state_dict(_resume_state["model"])
-        start_epoch = _resume_state.get("epoch", 0) + 1
-        best_dice = _resume_state.get("val_dice", -1.0)
-        if "history" in _resume_state:
-            history = _resume_state["history"]
-        print(f"resumed at epoch {start_epoch} with best_dice={best_dice:.4f}")
-
     # logits/target shape: (B, 3, H, W) — 3 BraTS regions (ET, TC, WT)
     def dice_loss(logits, target, eps=1e-6):
         # per-pixel sigmoid, per-channel dice, mean over channels
@@ -353,14 +344,17 @@ def train(
     os.makedirs("/ckpt", exist_ok=True)
     ckpt_path = "/ckpt/fractal_unet_best.pt"
 
-    # resume from a prior checkpoint if requested
+    # resume from a prior checkpoint if requested (must be a 3-channel checkpoint)
     if resume_from:
         print(f"resuming from {resume_from}")
         state = torch.load(resume_from, map_location=device, weights_only=False)
-        # we build the model below, so stash the state and load it after construction
-        _resume_state = state
-    else:
-        _resume_state = None
+        model.load_state_dict(state["model"])   # will raise on shape mismatch
+        start_epoch = state.get("epoch", 0) + 1
+        best_dice = state.get("val_dice_mean", state.get("val_dice", -1.0))
+        # only restore history if it has the expected 3-channel keys
+        if "history" in state and "val_dice_mean" in state["history"]:
+            history = state["history"]
+        print(f"resumed at epoch {start_epoch} with best_dice={best_dice:.4f}")
 
     # save the val paths so eval notebook can use the SAME held-out set
     val_paths_path = "/ckpt/val_paths.txt"
@@ -437,35 +431,17 @@ def train(
         _axes[0].plot(_ep_axis, history["val_loss"],   label="val")
         _axes[0].set_xlabel("epoch"); _axes[0].set_ylabel("loss")
         _axes[0].set_title("bce + dice loss"); _axes[0].legend(); _axes[0].grid(True, alpha=0.3)
-        _axes[1].plot(_ep_axis, history["val_dice"], color="tab:green")
+        _axes[1].plot(_ep_axis, history["val_dice_et"],   label="ET",   color="tab:red")
+        _axes[1].plot(_ep_axis, history["val_dice_tc"],   label="TC",   color="tab:orange")
+        _axes[1].plot(_ep_axis, history["val_dice_wt"],   label="WT",   color="tab:green")
+        _axes[1].plot(_ep_axis, history["val_dice_mean"], label="mean", color="black", linestyle="--")
         _axes[1].set_xlabel("epoch"); _axes[1].set_ylabel("dice")
-        _axes[1].set_title("val dice"); _axes[1].grid(True, alpha=0.3)
+        _axes[1].set_title("val dice (BraTS regions)"); _axes[1].legend(); _axes[1].grid(True, alpha=0.3)
         _plt.tight_layout()
         _plt.savefig("/ckpt/training_curves.png", dpi=120)
         _plt.close(_fig)
         ckpt_vol.commit()
 
-    import json
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    with open("/ckpt/training_history.json", "w") as f:
-        json.dump(history, f, indent=2)
-
-    ep_axis = range(1, len(history["train_loss"]) + 1)
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-    axes[0].plot(ep_axis, history["train_loss"], label="train")
-    axes[0].plot(ep_axis, history["val_loss"],   label="val")
-    axes[0].set_xlabel("epoch"); axes[0].set_ylabel("loss")
-    axes[0].set_title("bce + dice loss"); axes[0].legend(); axes[0].grid(True, alpha=0.3)
-    axes[1].plot(ep_axis, history["val_dice"], color="tab:green")
-    axes[1].set_xlabel("epoch"); axes[1].set_ylabel("dice")
-    axes[1].set_title("val dice"); axes[1].grid(True, alpha=0.3)
-    plt.tight_layout()
-    plt.savefig("/ckpt/training_curves.png", dpi=120)
-    plt.close(fig)
-    ckpt_vol.commit()
     print("saved /ckpt/training_curves.png and /ckpt/training_history.json")
 
     return {
