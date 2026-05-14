@@ -23,7 +23,7 @@ class BraTSDataset(Dataset):
         4: 'enhancing_tumor',
     }
     # remap label 4 → 3 for contiguous indexing
-    LABEL_MAP = {0: 0, 1: 1, 2: 2, 4: 3}
+    LABEL_MAP = {0: 0, 1: 1, 2: 2, 3: 3}
     NUM_CLASSES = 4   # background + 3 tumor regions
 
     def __init__(self,
@@ -56,15 +56,15 @@ class BraTSDataset(Dataset):
 
         # load modalities
         # BraTS has 4 MRI channels
-        volumes = [None] * self.NUM_CLASSES
-        i = 0
-        for mod in self.modalities:
+        volumes = [None] * len(self.modalities)
+        
+        for i,mod in enumerate(self.modalities):
             path = os.path.join(case_dir, f"{case_name}_{mod}.nii.gz")
             vol  = nib.load(path).get_fdata()          # (H, W, D)
             vol  = vol.transpose(2, 0, 1)              # → (D, H, W)
             vol  = self._normalize(vol)                # normalize per modality
             volumes[i] = vol
-            i+=1
+            
 
         # stack modalities → (C, D, H, W)
         #so that each modality can be interpreted as a channel
@@ -110,7 +110,7 @@ class BraTSDataset(Dataset):
             image_resized, seg_resized = self._augment(image_resized, seg_resized)
 
         #Preallocate memory
-        masks  = [torch.zeros(pd,ph,pw)] * self.NUM_CLASSES
+        masks  = [torch.zeros(pd,ph,pw) for _ in range(self.NUM_CLASSES)]
         labels = [0] * self.NUM_CLASSES
     
         # ── build targets dict ─────────────────────────────────
@@ -127,9 +127,9 @@ class BraTSDataset(Dataset):
         labels = torch.tensor(labels, dtype=torch.long)
 
         #CNN-only and Encoder-only (CE+ Diceloss)
-        if self.mode in ("CNN", "CNN-Transformer"): 
+        if self.mode in ("CNN", "ENCODER"): 
             return [case_name, image_resized,labels, masks]
-        else: #input should be "ED", mask classification configs - Hungarian
+        else: #input should be "Decoder" or "FullTransUNet", mask classification configs - Hungarian
             return {
                 'data':   image_resized,                   # (C, D, H, W)
                 'target': [{'labels': labels, 'masks': masks}],
@@ -215,6 +215,7 @@ class InfiniteDataLoader:
 # ── Step 4: Put it all together ────────────────────────────────
 def create_brats_dataloaders(mode,
                               data_dir,
+                              modalities,
                               patch_size=(40, 224, 224),
                               batch_size=2,
                               train_ratio=0.8,
@@ -225,7 +226,7 @@ def create_brats_dataloaders(mode,
         mode = mode,
         data_dir=data_dir,
         patch_size=patch_size,
-        modalities=('t1', 't1ce', 't2', 'flair'),
+        modalities=modalities,
         augment=True,
     )
 

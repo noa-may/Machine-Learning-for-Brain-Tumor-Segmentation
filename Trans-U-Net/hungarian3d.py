@@ -61,10 +61,11 @@ class HungarianMatcher3D(nn.Module):
         """
         inputs = inputs.sigmoid()
         inputs = inputs.flatten(1)
+        hw = inputs.shape[1]
         targets = targets.flatten(1)
-        numerator = 2 * torch.einsum("nc,mc->nm", inputs, targets)
-        denominator = inputs.sum(-1)[:, None] + targets.sum(-1)[None, :]
-        loss = 1 - (numerator + 1) / (denominator + 1)
+        numerator = 2 * torch.einsum("nc,mc->nm", inputs/ hw , targets)
+        denominator = inputs.sum(-1)[:, None] / hw + targets.sum(-1)[None, :] / hw
+        loss = 1 - (numerator + 1/hw ) / (denominator + 1/hw )
         return loss # [N_q, K]
 
 
@@ -85,7 +86,7 @@ class HungarianMatcher3D(nn.Module):
             inputs, torch.zeros_like(inputs), reduction="none"
         )
 
-        loss = torch.einsum("nc,mc->nm", pos / hw, targets) + torch.einsum("nc,mc->nm", neg / hw, (1 - targets))
+        loss = torch.einsum("nc,mc->nm", pos / hw, targets) +  torch.einsum("nc,mc->nm", neg / hw, (1 - targets))
 
         return loss
 
@@ -384,7 +385,13 @@ def get_uncertain_point_coords_with_randomness(
 
 def cnn_compute_ce_loss(seg_logits, gt_seg):
     """ce loss"""
-    loss = F.cross_entropy(seg_logits, gt_seg)
+    # weight rare classes higher to combat imbalance
+    # background=1, tumor classes=10
+    num_classes = seg_logits.shape[1]
+    weights = torch.ones(num_classes, device=seg_logits.device)
+    weights[1:] = 10.0   # upweight all tumor classes
+    
+    loss = F.cross_entropy(seg_logits, gt_seg, weight=weights)
     return loss
 
 def cnn_compute_dice_loss(seg_logits, gt_seg, NUM_CLASSES):
