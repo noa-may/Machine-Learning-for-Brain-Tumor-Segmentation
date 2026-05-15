@@ -275,7 +275,7 @@ make clean
 The U-Transformer notebooks run end to end in Colab Pro (A100 required since the inputs are full 3D volumes):
 
 ```bash
-jupyter notebook U-Transformer/u_transformer_train.ipynb
+jupyter notebook U-Transformer/u-transformer-multi-modal-train.ipynb
 ```
 
 For the KV cache experiment:
