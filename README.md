@@ -249,16 +249,24 @@ Download the makefile and requirements.txt into a folder locally
 Open a terminal in the same folder as the make file and requirements.txt
 
 ```bash
-cd test/
-
+#downloads all required packages and pretrained models
 make setup
 
+#run pretrained models using specified model and MM- MultiModal or SM- Singe Modality
+(there are a total of 20 models but we only provided a few for demonstration purposes)
+
+#runs FullTransUnet Multimodality using T1, T1ce, T2 and FLAIR
 make run MODEL=FullTransUNet INPUT=MM
+
 or
+#runs CNN using Single Modality with scantype T1ce
 make run MODEL=CNN INPUT=SM MODALITY=t1ce
+
 or
+#runs DECODER-ONLY Multimodality using T1, T1ce, T2 and FLAIR
 make run MODEL=DECODER-ONLY INPUT=MM
 
+#deletes temp envirnoment and downloaded temp repo
 make clean
 ```
 
