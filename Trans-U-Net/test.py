@@ -13,35 +13,35 @@ from bratsTestBatchloader import create_brats_test_dataloader
 
 MM_MODEL_TO_CHECKPOINT = {
     "CNN": "./ModelOutputs/AllModels/CNN_MM.pt",
-    "ENCODER-ONLY": "./ModelOutputs/AllModels/ENC_MM.pt",
-    "DECODER-ONLY": "./ModelOutputs/AllModels/DEC_MM.pt",
-    "FullTransUNet": "./ModelOutputs/AllModels/FULL_MM.pt",
+    "ENCODER-ONLY": "pretrained_models/ENC_MM.pt",
+    "DECODER-ONLY": "pretrained_models/DEC_MM.pt",
+    "FullTransUNet": "pretrained_models/FULL_MM.pt",
 }
 
 SM_MODEL_TO_CHECKPOINT = {
     "CNN": {
-        "t1": "./ModelOutputs/AllModels/CNN_SM_T1.pt",
-        "t1ce": "./ModelOutputs/AllModels/CNN_SM_T1CE.pt",
-        "t1t1ce": "./ModelOutputs/AllModels/CNN_SM_T1T1CE.pt",
-        "flair": "./ModelOutputs/AllModels/CNN_SM_F.pt",
+        "t1": "pretrained_models/CNN_SM_T1.pt",
+        "t1ce": "pretrained_models/CNN_SM_T1CE.pt",
+        "t1t1ce": "pretrained_models/CNN_SM_T1T1CE.pt",
+        "flair": "pretrained_models/CNN_SM_F.pt",
     },
     "ENCODER-ONLY": {
-        "t1": "./ModelOutputs/AllModels/ENC_SM_T1.pt",
-        "t1ce": "./ModelOutputs/AllModels/ENC_SM_T1CE.pt",
-        "t1t1ce": "./ModelOutputs/AllModels/ENC_SM_T1T1CE.pt",
-        "flair": "./ModelOutputs/AllModels/ENC_SM_F.pt",
+        "t1": "pretrained_models/ENC_SM_T1.pt",
+        "t1ce": "pretrained_models/ENC_SM_T1CE.pt",
+        "t1t1ce": "pretrained_models/ENC_SM_T1T1CE.pt",
+        "flair": "pretrained_models/ENC_SM_F.pt",
     },
     "DECODER-ONLY": {
-        "t1": "./ModelOutputs/AllModels/DEC_SM_T1.pt",
-        "t1ce": "./ModelOutputs/AllModels/DEC_SM_T1CE.pt",
-        "t1t1ce": "./ModelOutputs/AllModels/DEC_SM_T1T1CE.pt",
-        "flair": "./ModelOutputs/AllModels/DEC_SM_F.pt",
+        "t1": "pretrained_models/DEC_SM_T1.pt",
+        "t1ce": "pretrained_models/DEC_SM_T1CE.pt",
+        "t1t1ce": "pretrained_models/DEC_SM_T1T1CE.pt",
+        "flair": "pretrained_models/DEC_SM_F.pt",
     },
     "FullTransUNet": {
-        "t1": "./ModelOutputs/AllModels/FULL_SM_T1.pt",
-        "t1ce": "./ModelOutputs/AllModels/FULL_SM_T1CE.pt",
-        "t1t1ce": "./ModelOutputs/AllModels/FULL_SM_T1T1CE.pt",
-        "flair": "./ModelOutputs/AllModels/FULL_SM_F.pt",
+        "t1": "pretrained_models/FULL_SM_T1.pt",
+        "t1ce": "pretrained_models/FULL_SM_T1CE.pt",
+        "t1t1ce": "pretrained_models/FULL_SM_T1T1CE.pt",
+        "flair": "pretrained_models/FULL_SM_F.pt",
     },
 }
 
