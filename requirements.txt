@@ -1,0 +1,33 @@
+# ── core deep learning ────────────────────────────────────────────────────────
+torch>=2.0.0
+torchvision>=0.15.0
+
+# ── scientific computing ──────────────────────────────────────────────────────
+numpy>=1.24.0
+scipy>=1.10.0
+ml_collections>=1.1.0
+
+# ── medical imaging ───────────────────────────────────────────────────────────
+nibabel>=5.0.0
+
+# ── image processing ──────────────────────────────────────────────────────────
+matplotlib>=3.7.0
+Pillow>=9.0.0
+
+# ── detectron2 / fvcore dependencies ──────────────────────────────────────────
+# required by mask2former_transformer_decoder3d.py
+fvcore>=0.1.5
+
+# ── utilities ─────────────────────────────────────────────────────────────────
+tqdm>=4.65.0
+einops>=0.6.0
+
+# ── optional — faster data loading ────────────────────────────────────────────
+# uncomment if using multiple DataLoader workers
+# opencv-python>=4.7.0
+
+# ── notes ─────────────────────────────────────────────────────────────────────
+# resize_right and interp_methods are local files — do not pip install
+# position_encoding, d2util, utils are also local files
+# detectron2 must be installed separately if using full Mask2Former:
+#   pip install git+https://github.com/facebookresearch/detectron2.git
