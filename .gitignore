@@ -43,3 +43,4 @@ Trans-U-Net/ModelOutputs/other/
 *.tar
 *.tar.gz
 *.pt
+*.pt
