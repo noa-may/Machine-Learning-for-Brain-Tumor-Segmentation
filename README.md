@@ -60,6 +60,7 @@ We have four variants we tested:
 * **DECODER-ONLY**: normal CNN encoder, Mask2Former style transformer decoder
 * **FULL**: ViT bottleneck and transformer decoder together
 
+each as a single modality and multi-modal variant to compare how much contribution each scan adds towards improving overall dice scores.
 ```python
 from transunet3d_model import TransUNet
 
@@ -73,7 +74,8 @@ model = TransUNet(
 )
 ```
 
-Why this approach: the 4 variants let us isolate which part of the transformer matters most (the encoder side, the decoder side, or both).
+Why this approach: the 4 variants let us isolate which part of the transformer matters most (the encoder side, the decoder side, or both). It also lets us see how adding
+additional modalities helps or hinders each model configuration.
 
 ## Bonus: KV Cache Quantization (`turboquant_pytorch/`)
 
@@ -129,8 +131,14 @@ The U-Transformer KV cache notebook (`U-Transformer/u_transformer_kv_cache.ipynb
 │   ├── position_encoding.py
 │   ├── resize_right.py, interp_methods.py      (antialiased resize)
 │   ├── d2util.py, utils.py
-│   ├── unet3d.py                               (baseline 3D U-Net for sanity)
-│   └── transunet3d_debug.py
+│   ├── unet3d.py
+|   |── transunet3d_debug.py
+|   |──ModelOutputs                          (baseline 3D U-Net for sanity)
+│   |   └── transunet3d_debug.py
+|   |──testbatch_Task01_reorg                          (baseline 3D U-Net for sanity)
+│       └── BRATS_472
+|       └── BRATS_474
+|       └── BRATS_476
 │
 ├── U-Transformer/                              (U-Transformer model + variants)
 │   ├── u_transformer.ipynb                     (model definition + single inference pass)
@@ -236,21 +244,22 @@ modal volume get fractal-ckpts <filename>
 
 ### Step 2: TransUNet3D
 
-We can run this from Colab via `Trans-U-Net/runTransUnet.ipynb`, or on Modal:
+Download the makefile and requirements.txt into a folder locally
+
+Open a terminal in the same folder as the make file and requirements.txt
 
 ```bash
-cd torchio_test/trans_u_net
+cd test/
 
-# 2a. Download BraTS2021 (around 30 minutes since the dataset is around 65 GB)
-modal run modal_transunet_download.py
+make setup
 
-# 2b. Smoke test the CNN variant first (cheapest, fastest)
-modal run modal_transunet_train.py::main --variant CNN --epochs 5 --batches 5
+make run MODEL=FullTransUNet INPUT=MM
+or
+make run MODEL=CNN INPUT=SM MODALITY=t1ce
+or
+make run MODEL=DECODER-ONLY INPUT=MM
 
-# 2c. Run all 4 variants in parallel for the comparison
-for v in CNN ENCODER-ONLY DECODER-ONLY FULL; do
-  modal run --detach modal_transunet_train.py::main --variant $v --no-smoke --epochs 50 --batches 10
-done
+make clean
 ```
 
 ### Step 3: U-Transformer
