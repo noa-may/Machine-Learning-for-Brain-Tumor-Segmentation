@@ -290,7 +290,8 @@ cd U-transformer
 pip install -r requirement.txt
 python inference.py
 ```
-This should produce a mosaic cross-section of the VAE-UT output.
+This should produce a mosaic cross-section of the VAE-UT output.  U-Transformer/seg_mosaic.png contains an example visualization of a segmentation.
+Example segmentations of a full image can be found in these files: /U-Transformer/monai_data/BRATS_277_example1.nii.gz (image) and /U-Transformer/monai_data/BRATS_277_example1_seg.nii.gz (segmentation). These can be viewed at the nifti viewer found here: https://socr.umich.edu/HTML5/BrainViewer/
 
 ## Augmentation
 
