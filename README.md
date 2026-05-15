@@ -284,6 +284,14 @@ For the KV cache experiment:
 jupyter notebook U-Transformer/u_transformer_kv_cache.ipynb
 ```
 
+Local inference:
+```bash
+cd U-transformer
+pip install -r requirement.txt
+python inference.py
+```
+This should produce a mosaic cross-section of the VAE-UT output.
+
 ## Augmentation
 
 Markus emphasized that augmentation was required for the project. We used **TorchIO** because it understands medical imaging conventions (for example `axes=('LR',)` flips the anatomical left right regardless of the NIfTI orientation, so we don't have to manually figure out which axis is which).
